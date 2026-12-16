@@ -1,0 +1,32 @@
+// Fuente única de iconos, títulos y descripciones de los módulos del panel (menú, encabezados y dashboard)
+import InventoryIcon from '@mui/icons-material/Inventory2'
+import CategoryIcon from '@mui/icons-material/Category'
+import AccountTreeIcon from '@mui/icons-material/AccountTree'
+import SportsMotorsportsIcon from '@mui/icons-material/SportsMotorsports'
+import LocalOfferIcon from '@mui/icons-material/LocalOffer'
+import EventIcon from '@mui/icons-material/Event'
+import ViewCarouselIcon from '@mui/icons-material/ViewCarousel'
+import StorefrontIcon from '@mui/icons-material/Storefront'
+import PlaceIcon from '@mui/icons-material/Place'
+import GroupIcon from '@mui/icons-material/Group'
+
+export const MODULOS = [
+  { a: '/admin/productos', texto: 'Productos', grupo: 'Catálogo', icono: InventoryIcon, descripcion: 'Productos, precios, tallas e imágenes que se muestran en la vitrina.' },
+  { a: '/admin/categorias', texto: 'Categorías', grupo: 'Catálogo', icono: CategoryIcon, descripcion: 'Secciones principales del menú público.' },
+  { a: '/admin/subcategorias', texto: 'Subcategorías', grupo: 'Catálogo', icono: AccountTreeIcon, descripcion: 'Divisiones dentro de las categorías que las admiten.' },
+  { a: '/admin/marcas', texto: 'Marcas', grupo: 'Catálogo', icono: SportsMotorsportsIcon, descripcion: 'Marcas de cascos, chaquetas y accesorios.' },
+  { a: '/admin/promociones', texto: 'Promociones', grupo: 'Contenido', icono: LocalOfferIcon, descripcion: 'Ofertas vigentes y sus productos.' },
+  { a: '/admin/eventos', texto: 'Eventos', grupo: 'Contenido', icono: EventIcon, descripcion: 'Rodadas y eventos locales en Popayán.' },
+  { a: '/admin/hero-slides', texto: 'Hero Slider', grupo: 'Contenido', icono: ViewCarouselIcon, descripcion: 'Banners de la portada del sitio.' },
+  { a: '/admin/tienda', texto: 'Tienda', grupo: 'Tienda', icono: StorefrontIcon, soloAdmin: true, descripcion: 'WhatsApp, horarios y datos de contacto.' },
+  { a: '/admin/sedes', texto: 'Sedes', grupo: 'Tienda', icono: PlaceIcon, soloAdmin: true, descripcion: 'Direcciones de las sedes y su enlace de Google Maps.' },
+  { a: '/admin/usuarios', texto: 'Usuarios', grupo: 'Tienda', icono: GroupIcon, soloAdmin: true, descripcion: 'Personas con acceso al panel y sus roles.' },
+]
+
+export const modulosPorRol = (rol) => MODULOS.filter((m) => !m.soloAdmin || rol === 'administrador')
+export const moduloPorRuta = (ruta) => MODULOS.find((m) => ruta === m.a || ruta.startsWith(`${m.a}/`))
+export const agruparModulos = (modulos) => modulos.reduce((acc, m) => {
+  const g = acc.find((x) => x.grupo === m.grupo)
+  if (g) g.items.push(m); else acc.push({ grupo: m.grupo, items: [m] })
+  return acc
+}, [])

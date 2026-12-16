@@ -1,0 +1,66 @@
+const { Router } = require('express');
+const { ejecutar, obtener, listar } = require('../../infra/db/conexion');
+const { noEncontrado } = require('../../shared/errores');
+const { aEnteroPositivo } = require('../../shared/validacion');
+
+const idValido = (valor) => aEnteroPositivo(valor, 'id', { min: 1 });
+
+// Genera listar/obtener/crear/actualizar/eliminar para una tabla.
+// `normalizar(cuerpo, actual)` valida y devuelve el objeto de columnas a guardar.
+const crearCrud = ({ tabla, columnas, orden, normalizar, despuesDeGuardar, enriquecer }) => {
+  const router = Router();
+  const releer = async (id) => {
+    const fila = await obtener(`SELECT * FROM ${tabla} WHERE id = ?`, [id]);
+    return enriquecer ? enriquecer(fila) : fila;
+  };
+
+  router.get('/', async (req, res, next) => {
+    try {
+      res.json({ datos: await listar(`SELECT * FROM ${tabla} ORDER BY ${orden}`) });
+    } catch (e) { next(e); }
+  });
+
+  router.get('/:id', async (req, res, next) => {
+    try {
+      const fila = await obtener(`SELECT * FROM ${tabla} WHERE id = ?`, [idValido(req.params.id)]);
+      if (!fila) throw noEncontrado();
+      res.json({ datos: fila });
+    } catch (e) { next(e); }
+  });
+
+  router.post('/', async (req, res, next) => {
+    try {
+      const datos = await normalizar(req.body || {}, null);
+      const r = await ejecutar(
+        `INSERT INTO ${tabla} (${columnas.join(', ')}) VALUES (${columnas.map(() => '?').join(', ')})`,
+        columnas.map((c) => datos[c]));
+      if (despuesDeGuardar) await despuesDeGuardar(r.id, req.body || {});
+      res.status(201).json({ datos: await releer(r.id) });
+    } catch (e) { next(e); }
+  });
+
+  router.put('/:id', async (req, res, next) => {
+    try {
+      const id = idValido(req.params.id);
+      const actual = await obtener(`SELECT * FROM ${tabla} WHERE id = ?`, [id]);
+      if (!actual) throw noEncontrado();
+      const datos = await normalizar(req.body || {}, actual);
+      await ejecutar(`UPDATE ${tabla} SET ${columnas.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`,
+        [...columnas.map((c) => datos[c]), id]);
+      if (despuesDeGuardar) await despuesDeGuardar(id, req.body || {});
+      res.json({ datos: await releer(id) });
+    } catch (e) { next(e); }
+  });
+
+  router.delete('/:id', async (req, res, next) => {
+    try {
+      const r = await ejecutar(`DELETE FROM ${tabla} WHERE id = ?`, [idValido(req.params.id)]);
+      if (!r.cambios) throw noEncontrado();
+      res.status(204).end();
+    } catch (e) { next(e); }
+  });
+
+  return router;
+};
+
+module.exports = { crearCrud, idValido };
