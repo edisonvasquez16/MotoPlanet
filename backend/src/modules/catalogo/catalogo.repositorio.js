@@ -17,11 +17,26 @@ const PRECIO_EFECTIVO = `(CASE WHEN p.precio IS NULL THEN NULL ELSE COALESCE((
   FROM producto_promocion pp JOIN promociones pr ON pr.id = pp.promocion_id
   WHERE pp.producto_id = p.id AND pr.activa = 1 AND ? BETWEEN pr.fecha_inicio AND pr.fecha_fin), p.precio) END)`;
 
+// Existencias totales del producto (suma de inventario en los 3 niveles posibles: producto directo,
+// color sin tallas, o variantes color+talla; el CHECK de `inventario` impide que una fila tenga más de
+// una referencia a la vez, por lo que no hay doble conteo). `disponible` ahora se deriva 100% de esto:
+// sin existencias registradas en ninguna sede, el producto se considera agotado (ya no es una marca manual).
+const EXISTENCIAS_PRODUCTO = `(
+  COALESCE((SELECT SUM(i.cantidad) FROM inventario i WHERE i.producto_id = p.id), 0) +
+  COALESCE((SELECT SUM(i.cantidad) FROM inventario i JOIN producto_colores pc ON pc.id = i.producto_color_id WHERE pc.producto_id = p.id), 0) +
+  COALESCE((SELECT SUM(i.cantidad) FROM inventario i JOIN producto_variantes v ON v.id = i.producto_variante_id
+            JOIN producto_colores pc ON pc.id = v.producto_color_id WHERE pc.producto_id = p.id), 0)
+)`;
+const DISPONIBLE_PRODUCTO = `(CASE WHEN ${EXISTENCIAS_PRODUCTO} > 0 THEN 1 ELSE 0 END)`;
+
+// Existencias de una variante puntual (color + talla): solo su propio inventario por sede.
+const EXISTENCIAS_VARIANTE = `COALESCE((SELECT SUM(i.cantidad) FROM inventario i WHERE i.producto_variante_id = v.id), 0)`;
+
 const placeholders = (n) => Array(n).fill('?').join(',');
 
 // `contexto`: solo categoría/promoción/búsqueda (para facetas); si no, todos los filtros
 const construirFiltros = (f, soloContexto = false) => {
-  const { categoriaSlug, subcategoriaSlug, q, destacado, enPromocion, hoy, marcas, tallas, slugs, disponible, precioMin, precioMax } = f;
+  const { categoriaSlug, subcategoriaSlug, q, destacado, enPromocion, hoy, marcas, tallas, slugs, disponible, precioMin, precioMax, modeloMoto, modeloCasco } = f;
   const condiciones = ['p.activo = 1', 'c.activa = 1'];
   const params = [];
   if (categoriaSlug) { condiciones.push('c.slug = ?'); params.push(categoriaSlug); }
@@ -38,11 +53,22 @@ const construirFiltros = (f, soloContexto = false) => {
     params.push(...marcas);
   }
   if (tallas?.length) {
-    condiciones.push(`EXISTS (SELECT 1 FROM producto_variantes v WHERE v.producto_id = p.id AND v.activa = 1 AND v.talla IN (${placeholders(tallas.length)}))`);
+    condiciones.push(`EXISTS (SELECT 1 FROM producto_variantes v JOIN producto_colores pc ON pc.id = v.producto_color_id
+      WHERE pc.producto_id = p.id AND v.activa = 1 AND v.talla IN (${placeholders(tallas.length)}))`);
     params.push(...tallas);
   }
+  if (modeloMoto) {
+    condiciones.push(`EXISTS (SELECT 1 FROM producto_compatibilidad_moto cm JOIN modelos_moto mm ON mm.id = cm.modelo_moto_id
+      WHERE cm.producto_id = p.id AND mm.slug = ?)`);
+    params.push(modeloMoto);
+  }
+  if (modeloCasco) {
+    condiciones.push(`EXISTS (SELECT 1 FROM producto_compatibilidad_casco cc JOIN modelos_casco mc ON mc.id = cc.modelo_casco_id
+      WHERE cc.producto_id = p.id AND mc.slug = ?)`);
+    params.push(modeloCasco);
+  }
   if (slugs?.length) { condiciones.push(`p.slug IN (${placeholders(slugs.length)})`); params.push(...slugs); }
-  if (disponible !== undefined) { condiciones.push('p.disponible = ?'); params.push(disponible ? 1 : 0); }
+  if (disponible !== undefined) { condiciones.push(`${DISPONIBLE_PRODUCTO} = ?`); params.push(disponible ? 1 : 0); }
   if (precioMin !== undefined) { condiciones.push(`${PRECIO_EFECTIVO} >= ?`); params.push(hoy, precioMin); }
   if (precioMax !== undefined) { condiciones.push(`${PRECIO_EFECTIVO} <= ?`); params.push(hoy, precioMax); }
   return { donde: condiciones.join(' AND '), params };
@@ -56,7 +82,8 @@ const contar = async (filtros) => {
   return fila.total;
 };
 
-const COLUMNAS = `p.id, p.slug, p.nombre, p.referencia, p.descripcion, p.precio, p.disponible, p.destacado, p.creado_en,
+const COLUMNAS = `p.id, p.slug, p.nombre, p.referencia, p.descripcion, p.precio, ${DISPONIBLE_PRODUCTO} AS disponible,
+  ${EXISTENCIAS_PRODUCTO} AS existencias, p.destacado, p.creado_en, p.guia_tallas_id,
   c.slug AS categoria_slug, c.nombre AS categoria_nombre,
   (SELECT s.slug FROM subcategorias s WHERE s.id = p.subcategoria_id AND s.activa = 1) AS subcategoria_slug,
   (SELECT s.nombre FROM subcategorias s WHERE s.id = p.subcategoria_id AND s.activa = 1) AS subcategoria_nombre,
@@ -83,8 +110,26 @@ const listarPorIds = (ids) => {
 const variantesDe = (ids) => {
   if (!ids.length) return Promise.resolve([]);
   return listar(
-    `SELECT id, producto_id, talla, precio, disponible, orden FROM producto_variantes
-     WHERE activa = 1 AND producto_id IN (${placeholders(ids.length)})`, ids);
+    `SELECT v.id, pc.producto_id, v.producto_color_id, pc.color_id, co.slug AS color_slug, co.nombre AS color_nombre,
+            co.hex_referencia AS color_hex, pc.referencia AS color_referencia,
+            v.talla, v.precio, v.orden,
+            ${EXISTENCIAS_VARIANTE} AS existencias,
+            (CASE WHEN ${EXISTENCIAS_VARIANTE} > 0 THEN 1 ELSE 0 END) AS disponible
+     FROM producto_variantes v
+     JOIN producto_colores pc ON pc.id = v.producto_color_id
+     JOIN colores co ON co.id = pc.color_id
+     WHERE v.activa = 1 AND pc.producto_id IN (${placeholders(ids.length)})`, ids);
+};
+
+const coloresDe = (ids) => {
+  if (!ids.length) return Promise.resolve([]);
+  return listar(
+    `SELECT pc.id, pc.producto_id, pc.color_id, pc.referencia, pc.orden,
+            co.nombre AS color_nombre, co.slug AS color_slug, co.hex_referencia AS color_hex
+     FROM producto_colores pc
+     JOIN colores co ON co.id = pc.color_id
+     WHERE pc.activo = 1 AND pc.producto_id IN (${placeholders(ids.length)})
+     ORDER BY pc.orden, pc.id`, ids);
 };
 
 // Facetas calculadas solo sobre el contexto (categoría/promoción/búsqueda)
@@ -95,23 +140,27 @@ const facetas = async (filtros) => {
     listar(`SELECT m.slug, m.nombre, COUNT(*) AS total FROM productos p JOIN categorias c ON c.id = p.categoria_id
             JOIN marcas m ON m.id = p.marca_id WHERE m.activa = 1 AND ${donde} GROUP BY m.id ORDER BY m.nombre`, params),
     listar(`SELECT t.talla, COUNT(*) AS total FROM productos p JOIN categorias c ON c.id = p.categoria_id
-            JOIN producto_variantes t ON t.producto_id = p.id AND t.activa = 1 WHERE ${donde} GROUP BY t.talla`, params),
-    obtener(`SELECT COALESCE(SUM(p.disponible = 1), 0) AS disponibles, COALESCE(SUM(p.disponible = 0), 0) AS agotados,
-             COALESCE(SUM(p.disponible IS NULL), 0) AS consultar ${base}`, params),
+            JOIN producto_colores pc ON pc.producto_id = p.id
+            JOIN producto_variantes t ON t.producto_color_id = pc.id AND t.activa = 1 WHERE ${donde} GROUP BY t.talla`, params),
+    obtener(`SELECT COALESCE(SUM(${DISPONIBLE_PRODUCTO} = 1), 0) AS disponibles, COALESCE(SUM(${DISPONIBLE_PRODUCTO} = 0), 0) AS agotados,
+             0 AS consultar ${base}`, params),
     obtener(`SELECT MIN(${PRECIO_EFECTIVO}) AS min, MAX(${PRECIO_EFECTIVO}) AS max ${base}`, [filtros.hoy, filtros.hoy, ...params]),
   ]);
   return { marcas, tallas, disponibilidad: disp, precio };
 };
 
 const listarMarcasPublicas = () =>
-  listar(`SELECT m.slug, m.nombre FROM marcas m WHERE m.activa = 1 AND EXISTS (
+  listar(`SELECT m.slug, m.nombre, m.logo_ruta AS logoRuta, m.descripcion, m.tipos FROM marcas m WHERE m.activa = 1 AND EXISTS (
             SELECT 1 FROM productos p JOIN categorias c ON c.id = p.categoria_id
             WHERE p.marca_id = m.id AND p.activo = 1 AND c.activa = 1) ORDER BY m.nombre`);
+
+const buscarMarcaPorSlug = (slug) =>
+  obtener('SELECT slug, nombre, logo_ruta AS logoRuta, descripcion, tipos FROM marcas WHERE slug = ? AND activa = 1', [slug]);
 
 const imagenesDe = (ids) => {
   if (!ids.length) return Promise.resolve([]);
   return listar(
-    `SELECT producto_id, ruta, texto_alt, orden, principal FROM producto_imagenes
+    `SELECT producto_id, producto_color_id, ruta, texto_alt, orden, principal FROM producto_imagenes
      WHERE producto_id IN (${ids.map(() => '?').join(',')}) ORDER BY principal DESC, orden, id`, ids);
 };
 
@@ -124,4 +173,23 @@ const promocionesVigentesDe = (ids, hoy) => {
     [...ids, hoy]);
 };
 
-module.exports = { listarPorIds, facetas, listarMarcasPublicas, variantesDe, PRECIO_EFECTIVO, contar, listarProductos, buscarPorSlug, imagenesDe, promocionesVigentesDe, ORDENES };
+const guiaTallasDe = async (guiaTallasId) => {
+  if (!guiaTallasId) return null;
+  const guia = await obtener(
+    `SELECT g.id, g.nombre, g.unidad, c.slug AS categoria_slug, c.nombre AS categoria_nombre
+     FROM guias_tallas g LEFT JOIN categorias c ON c.id = g.categoria_id
+     WHERE g.id = ? AND g.activa = 1`,
+    [guiaTallasId]);
+  if (!guia) return null;
+  const filas = await listar('SELECT talla, medida_1, medida_2, equivalencia, orden FROM guia_tallas_filas WHERE guia_id = ? ORDER BY orden, id', [guia.id]);
+  return {
+    nombre: guia.nombre, unidad: guia.unidad,
+    categoria: guia.categoria_slug ? { slug: guia.categoria_slug, nombre: guia.categoria_nombre } : null,
+    filas: filas.map((f) => ({ talla: f.talla, medida1: f.medida_1, medida2: f.medida_2, equivalencia: f.equivalencia, orden: f.orden })),
+  };
+};
+
+module.exports = {
+  listarPorIds, facetas, listarMarcasPublicas, buscarMarcaPorSlug, variantesDe, coloresDe, guiaTallasDe, PRECIO_EFECTIVO,
+  contar, listarProductos, buscarPorSlug, imagenesDe, promocionesVigentesDe, ORDENES,
+};

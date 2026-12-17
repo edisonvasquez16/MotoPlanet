@@ -1,4 +1,7 @@
-const URL_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001'
+// Si VITE_API_URL no está definida, se usan rutas relativas ('') para que
+// funcionen tanto con el proxy de Vite en desarrollo como con un proxy
+// inverso (Nginx/Apache) en producción cuando frontend y backend comparten dominio.
+const URL_BASE = import.meta.env.VITE_API_URL || ''
 
 export class ErrorApi extends Error {
   constructor(mensaje, estado, codigo) {

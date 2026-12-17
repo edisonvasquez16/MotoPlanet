@@ -4,6 +4,7 @@ import {
   RadioGroup, Radio, Divider,
 } from '@mui/material'
 import { formatearPrecio } from '../../shared/formato'
+import FiltroCompatibilidad from './FiltroCompatibilidad'
 
 const Grupo = ({ titulo, children }) => (
   <Box component="fieldset" sx={{ border: 0, p: 0, m: 0, mb: 2.5, minWidth: 0 }}>
@@ -50,13 +51,18 @@ function RangoPrecio({ rango, minimo, maximo, alAplicar }) {
 }
 
 // Contenido de filtros: se usa en sidebar (≥md) y dentro del Drawer (móvil)
-export default function PanelFiltros({ filtros, facetas, cambiar, limpiar, hayFiltros, total, alCerrar }) {
+export default function PanelFiltros({ filtros, facetas, cambiar, limpiar, hayFiltros, total, alCerrar, mostrarCompatibilidad }) {
   const marcas = facetas?.marcas ?? []
   const tallas = facetas?.tallas ?? []
   const disp = facetas?.disponibilidad
   const claveRango = `${filtros.precioMin}-${filtros.precioMax}-${facetas?.precio?.min}-${facetas?.precio?.max}`
   return (
     <Box>
+      {mostrarCompatibilidad && (
+        <Grupo titulo="Compatibilidad">
+          <FiltroCompatibilidad filtros={filtros} cambiar={cambiar} />
+        </Grupo>
+      )}
       {marcas.length > 0 && (
         <Grupo titulo="Marca">
           <FormGroup sx={{ maxHeight: 240, overflowY: 'auto', flexWrap: 'nowrap' }}>

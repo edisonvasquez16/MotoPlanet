@@ -1,7 +1,6 @@
 import { Box, Typography, Stack, Button, Paper } from '@mui/material'
 import PlaceIcon from '@mui/icons-material/Place'
 import ScheduleIcon from '@mui/icons-material/Schedule'
-import WhatsAppIcon from '@mui/icons-material/WhatsApp'
 import MapIcon from '@mui/icons-material/Map'
 import StorefrontIcon from '@mui/icons-material/Storefront'
 import TwoWheelerIcon from '@mui/icons-material/TwoWheeler'
@@ -11,7 +10,8 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import { useTienda } from './useTienda'
 import { ErrorCarga } from '../../shared/Estados'
 import SeccionTitulo from '../../shared/ui/SeccionTitulo'
-import { construirEnlaceWhatsApp, mensajeGeneral } from '../whatsapp/whatsapp'
+import BotonWhatsApp from '../whatsapp/BotonWhatsApp'
+import { mensajeGeneral } from '../whatsapp/whatsapp'
 
 const Fila = ({ icono, children }) => (
   <Typography component="div" sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start' }}>{icono}<Box component="span" sx={{ whiteSpace: 'pre-line' }}>{children}</Box></Typography>
@@ -38,7 +38,6 @@ export default function InfoTienda() {
       {error ? <ErrorCarga error={error} /> : tienda && (() => {
         const servicios = lineas(tienda.descripcion)
         const sedes = tienda.sedes ?? []
-        const enlaceWa = tienda.whatsapp ? construirEnlaceWhatsApp(tienda.whatsapp, mensajeGeneral()) : null
         return (
           <Paper variant="outlined" sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 2 }}>
             {servicios.length > 0 && (
@@ -75,9 +74,11 @@ export default function InfoTienda() {
                 {tienda.horarios && <Fila icono={<ScheduleIcon color="primary" />}>{tienda.horarios}</Fila>}
               </Box>
             </Box>
-            {(enlaceWa || tienda.mapaUrl) && (
+            {(tienda.whatsapp || tienda.mapaUrl) && (
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                
+                {tienda.whatsapp && (
+                  <BotonWhatsApp armarMensaje={(nombre) => mensajeGeneral(nombre)} texto="Escribir por WhatsApp" origen="info_tienda" sx={{ minHeight: 44 }} />
+                )}
                 {tienda.mapaUrl && (
                   <Button variant="outlined" startIcon={<MapIcon />} href={tienda.mapaUrl} target="_blank" rel="noopener noreferrer" sx={{ minHeight: 44 }}>
                     Ver en el mapa

@@ -29,14 +29,23 @@ const crearCrud = ({ tabla, columnas, orden, normalizar, despuesDeGuardar, enriq
   });
 
   router.post('/', async (req, res, next) => {
+    let idCreado = null;
     try {
       const datos = await normalizar(req.body || {}, null);
       const r = await ejecutar(
         `INSERT INTO ${tabla} (${columnas.join(', ')}) VALUES (${columnas.map(() => '?').join(', ')})`,
         columnas.map((c) => datos[c]));
+      idCreado = r.id;
       if (despuesDeGuardar) await despuesDeGuardar(r.id, req.body || {});
       res.status(201).json({ datos: await releer(r.id) });
-    } catch (e) { next(e); }
+    } catch (e) {
+      // Si `despuesDeGuardar` falla tras el INSERT (ej. color/variante inválidos), se revierte
+      // la fila base recién creada para no dejar un registro huérfano sin datos relacionados.
+      if (idCreado !== null) {
+        try { await ejecutar(`DELETE FROM ${tabla} WHERE id = ?`, [idCreado]); } catch { /* best-effort */ }
+      }
+      next(e);
+    }
   });
 
   router.put('/:id', async (req, res, next) => {

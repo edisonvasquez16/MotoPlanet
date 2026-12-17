@@ -3,7 +3,7 @@ import { Snackbar, Button } from '@mui/material'
 import { obtenerProductos } from '../../services/publico'
 import { ConsultaContext } from './useConsulta'
 import {
-  CLAVE_ALMACEN, MAX_LINEAS, claveLinea, agregarLinea, cambiarCantidad, cambiarVariante, eliminarLinea, deserializar,
+  CLAVE_ALMACEN, MAX_LINEAS, claveLinea, agregarLinea, cambiarCantidad, cambiarColorYVariante, eliminarLinea, deserializar,
   resolverLineas, calcularTotales, totalUnidades,
 } from './consultaEstado'
 
@@ -53,8 +53,8 @@ export function ConsultaProvider({ children }) {
   const refrescar = useCallback(() => setVersion((v) => v + 1), [])
   const abrirPanel = useCallback(() => { setPanelAbierto(true); refrescar() }, [refrescar])
 
-  const agregar = useCallback((producto, variante = null, cantidad = 1) => {
-    const linea = { slug: producto.slug, varianteId: variante?.id ?? null, talla: variante?.talla ?? null }
+  const agregar = useCallback((producto, color = null, variante = null, cantidad = 1) => {
+    const linea = { slug: producto.slug, colorId: color?.id ?? null, varianteId: variante?.id ?? null, talla: variante?.talla ?? null }
     const clave = claveLinea(linea)
     if (lineas.length >= MAX_LINEAS && !lineas.some((l) => claveLinea(l) === clave)) {
       setAviso({ texto: `Tu consulta admite máximo ${MAX_LINEAS} productos distintos.` })
@@ -73,7 +73,7 @@ export function ConsultaProvider({ children }) {
       panelAbierto, abrirPanel, cerrarPanel: () => setPanelAbierto(false), refrescar,
       agregar,
       cambiarCantidad: (clave, n) => setLineas((ls) => cambiarCantidad(ls, clave, n)),
-      cambiarVariante: (clave, variante) => setLineas((ls) => cambiarVariante(ls, clave, { varianteId: variante.id, talla: variante.talla })),
+      cambiarVariante: (clave, color, variante) => setLineas((ls) => cambiarColorYVariante(ls, clave, { colorId: color?.id ?? null, varianteId: variante.id, talla: variante.talla })),
       eliminar: (clave) => setLineas((ls) => eliminarLinea(ls, clave)),
       vaciar: () => setLineas([]),
     }

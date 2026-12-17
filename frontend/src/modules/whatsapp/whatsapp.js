@@ -11,10 +11,11 @@ export const construirEnlaceWhatsApp = (numero, mensaje) => {
   return n ? `https://wa.me/${n}?text=${encodeURIComponent(mensaje)}` : null
 }
 
-export const mensajeProducto = ({ nombre, marca, referencia, precio, precioConDescuento }, urlProducto, talla) => {
+export const mensajeProducto = ({ nombre, marca, referencia, precio, precioConDescuento }, urlProducto, talla, nombreCliente) => {
   const precioFinal = precioConDescuento ?? precio
   return (
-    `Hola MotoPlanet Popayán, quiero consultar por: ${nombre}` +
+    (nombreCliente ? `Hola, soy ${nombreCliente}. ` : 'Hola') +
+    `${nombreCliente ? '' : ' MotoPlanet Popayán'}, quiero consultar por: ${nombre}` +
     (marca?.nombre ? ` de ${marca.nombre}` : '') +
     (referencia ? ` (Ref. ${referencia})` : '') +
     (talla ? ` en talla ${talla}` : '') +
@@ -24,16 +25,18 @@ export const mensajeProducto = ({ nombre, marca, referencia, precio, precioConDe
   )
 }
 
-export const mensajePromocion = ({ titulo, fechaFin }) =>
-  `Hola MotoPlanet Popayán, quiero aprovechar la promoción "${titulo}"` +
+export const mensajePromocion = ({ titulo, fechaFin }, nombreCliente) =>
+  (nombreCliente ? `Hola, soy ${nombreCliente}. MotoPlanet` : 'Hola MotoPlanet Popayán') +
+  `, quiero aprovechar la promoción "${titulo}"` +
   (fechaFin ? ` (vigente hasta ${formatearFecha(fechaFin)})` : '') +
   '. ¿Cómo la puedo obtener?'
 
-export const mensajeEvento = ({ titulo, fechaInicio, lugar }) =>
-  `Hola MotoPlanet Popayán, quiero confirmar mi asistencia al evento "${titulo}" del ${formatearFecha(fechaInicio)}` +
+export const mensajeEvento = ({ titulo, fechaInicio, lugar }, nombreCliente) =>
+  (nombreCliente ? `Hola, soy ${nombreCliente}. MotoPlanet` : 'Hola MotoPlanet Popayán') +
+  `, quiero confirmar mi asistencia al evento "${titulo}" del ${formatearFecha(fechaInicio)}` +
   (lugar ? ` en ${lugar}` : '') + '.'
 
-export const mensajeGeneral = () => 'Hola MotoPlanet Popayán, quiero hacer una consulta.'
+export const mensajeGeneral = (nombreCliente) => (nombreCliente ? `Hola, soy ${nombreCliente}. MotoPlanet Popayán, quiero hacer una consulta.` : 'Hola MotoPlanet Popayán, quiero hacer una consulta.')
 
 
 // Límite práctico del texto codificado en wa.me (algunos navegadores/apps fallan con URLs muy largas)
@@ -44,6 +47,7 @@ const bloqueLinea = (l, i) => {
   const titulo = [p.marca?.nombre, p.nombre].filter(Boolean).join(' ')
   const partes = [`${i + 1}. ${titulo}`]
   if (p.referencia) partes.push(`- Ref.: ${p.referencia}`)
+  if (l.colorNombre) partes.push(`- Color: ${l.colorNombre}`)
   if (l.talla) partes.push(`- Talla: ${l.talla}`)
   partes.push(`- Cantidad: ${l.cantidad}`)
   if (l.precioUnitario != null) {
@@ -56,10 +60,11 @@ const bloqueLinea = (l, i) => {
 }
 
 // Mensaje consolidado de la lista de consulta; si excede el límite, trunca con "… y N productos más"
-export const mensajeConsulta = (resueltas, totales) => {
+export const mensajeConsulta = (resueltas, totales, nombreCliente) => {
   const lineas = resueltas.filter((l) => l.estado === 'ok')
   if (!lineas.length) return null
-  const encabezado = 'Hola, MotoPlanet Popayán. Quisiera consultar disponibilidad y condiciones comerciales de los siguientes productos:'
+  const encabezado = (nombreCliente ? `Hola, soy ${nombreCliente}. MotoPlanet` : 'Hola, MotoPlanet') +
+    ' Popayán. Quisiera consultar disponibilidad y condiciones comerciales de los siguientes productos:'
   const pie = [
     totales.total != null ? `*Total estimado de referencia: ${formatearPrecio(totales.total)} COP*` : null,
     totales.sinPrecio > 0 ? `(No incluye ${totales.sinPrecio} producto${totales.sinPrecio > 1 ? 's' : ''} con precio a consultar)` : null,

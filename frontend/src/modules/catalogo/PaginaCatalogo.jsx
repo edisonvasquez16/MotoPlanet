@@ -69,14 +69,16 @@ function Catalogo({ slug, subSlug, esBusqueda }) {
   // /buscar sin texto ni filtros ni orden explícito: invita a escribir y no consulta al backend
   const sinBusqueda = esBusqueda && !q && !hayFiltros && orden === 'nombre'
   const consultar = !!seccion || (esBusqueda && !sinBusqueda)
-  const claveFiltros = JSON.stringify([filtros.marca, filtros.talla, filtros.disponible, filtros.precioMin, filtros.precioMax])
+  const claveFiltros = JSON.stringify([filtros.marca, filtros.talla, filtros.disponible, filtros.precioMin, filtros.precioMax, filtros.modeloMoto, filtros.modeloCasco])
 
   const { datos, cargando, error, recargar } = useDatos(
     (signal) => (consultar
       ? obtenerProductos({
         ...contexto, q,
         marca: filtros.marca.join(','), talla: filtros.talla.join(','), disponible: filtros.disponible,
-        precioMin: filtros.precioMin, precioMax: filtros.precioMax, orden, pagina, limite: LIMITE,
+        precioMin: filtros.precioMin, precioMax: filtros.precioMax,
+        modeloMoto: filtros.modeloMoto || undefined, modeloCasco: filtros.modeloCasco || undefined,
+        orden, pagina, limite: LIMITE,
       }, signal)
       : Promise.resolve(null)),
     [slug, subSlug, esBusqueda, consultar, q, orden, pagina, claveFiltros],
@@ -110,7 +112,10 @@ function Catalogo({ slug, subSlug, esBusqueda }) {
     inicioListado.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   }
   const panel = (alCerrar) => (
-    <PanelFiltros filtros={filtros} facetas={facetas} cambiar={cambiar} limpiar={limpiar} hayFiltros={hayFiltros} total={total} alCerrar={alCerrar} />
+    <PanelFiltros
+      filtros={filtros} facetas={facetas} cambiar={cambiar} limpiar={limpiar} hayFiltros={hayFiltros} total={total} alCerrar={alCerrar}
+      mostrarCompatibilidad={!!seccion && ['accesorios', 'protecciones'].includes(seccion.slug)}
+    />
   )
   const quitarBusqueda = () => { setTextoBusqueda(''); cambiar({ q: '' }) }
   const accionVacio = (

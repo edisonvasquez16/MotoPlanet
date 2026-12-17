@@ -30,7 +30,9 @@ export default function ListaEventos({ limite = 4, estado }) {
               </Box>
               {e.descripcion && <Typography variant="body2" sx={{ mt: 0.5 }}>{e.descripcion}</Typography>}
             </Box>
-            <Stack sx={{ flexShrink: 0 }}><BotonWhatsApp mensaje={mensajeEvento(e)} texto="Asistiré" sx={{ minHeight: 44 }} /></Stack>
+            <Stack sx={{ flexShrink: 0 }}>
+              <BotonWhatsApp armarMensaje={(nombre) => mensajeEvento(e, nombre)} texto="Asistiré" sx={{ minHeight: 44 }} origen="evento" />
+            </Stack>
           </Paper>
         ))}
       </Stack>

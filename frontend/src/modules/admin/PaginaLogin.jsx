@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { Box, Paper, TextField, Button, Typography, Alert } from '@mui/material'
+import PeopleIcon from '@mui/icons-material/People'
+import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import { useSesion } from './useSesion'
 import logo from '../../assets/MotoPlanetLogo.jpeg'
 
@@ -34,7 +36,9 @@ export default function PaginaLogin() {
         {error && <Alert severity="error" role="alert" sx={{ mb: 2 }}>{error}</Alert>}
         <TextField label="Correo" type="email" value={email} onChange={(e) => setEmail(e.target.value)} fullWidth required margin="normal" autoComplete="username" />
         <TextField label="Contraseña" type="password" value={password} onChange={(e) => setPassword(e.target.value)} fullWidth required margin="normal" autoComplete="current-password" />
-        <Button type="submit" variant="contained" fullWidth size="large" disabled={enviando} sx={{ mt: 2 }}>Ingresar</Button>
+        <Button type="submit" variant="contained" fullWidth size="large" disabled={enviando} sx={{ mt: 2 }} startIcon={<PeopleIcon />}>Ingresar</Button>
+        <Button href="/" variant="text" fullWidth startIcon={<ArrowBackIcon
+         />} >Regresar</Button>
       </Paper>
     </Box>
   )

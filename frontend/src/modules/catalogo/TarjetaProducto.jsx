@@ -1,11 +1,11 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Card, Box, Stack, Typography, IconButton, Tooltip } from '@mui/material'
-import WhatsAppIcon from '@mui/icons-material/WhatsApp'
+import { Card, Box, Stack, Typography } from '@mui/material'
 import ImagenProducto from '../../shared/ui/ImagenProducto'
 import Insignia from '../../shared/ui/Insignia'
-import { imagenPrincipal, insigniasProducto, normalizarNombre, detalleProducto } from '../../shared/producto'
-import { useTienda } from '../tienda/useTienda'
-import { construirEnlaceWhatsApp, mensajeProducto } from '../whatsapp/whatsapp'
+import { imagenPrincipal, insigniasProducto, normalizarNombre, detalleProducto, colorPorDefecto } from '../../shared/producto'
+import { mensajeProducto } from '../whatsapp/whatsapp'
+import BotonWhatsAppConsulta from '../whatsapp/BotonWhatsAppConsulta'
 import BotonAgregarConsulta from '../consulta/BotonAgregarConsulta'
 import PrecioProducto from './PrecioProducto'
 import logo from '../../assets/MotoPlanetLogo.jpeg'
@@ -15,12 +15,11 @@ const clamp = (lineas) => ({ display: '-webkit-box', WebkitLineClamp: lineas, We
 
 // Tarjeta única: imagen > insignias > marca > nombre > ref/talla > precio > acciones (WhatsApp + agregar a consulta)
 export default function TarjetaProducto({ producto }) {
+  const [colorActivo] = useState(() => colorPorDefecto(producto))
   const url = `${window.location.origin}/producto/${producto.slug}`
   const nombre = normalizarNombre(producto.nombre)
   const insignias = insigniasProducto(producto)
   const detalle = detalleProducto(producto)
-  const { tienda } = useTienda()
-  const hrefWa = construirEnlaceWhatsApp(tienda?.whatsapp, mensajeProducto(producto, url))
   return (
     <Card
       component="article"
@@ -57,6 +56,7 @@ export default function TarjetaProducto({ producto }) {
           </Typography>
           <Typography variant="body2" color="text.secondary" noWrap sx={{ fontSize: '0.8125rem', minHeight: '1.5em' }}>
             {detalle}
+            {producto.tieneColores && producto.colores?.length > 1 && ` · ${producto.colores.length} colores`}
           </Typography>
           <Box sx={{ mt: 'auto', pt: 0.5, minHeight: { xs: 44, sm: 40 } }}><PrecioProducto producto={producto} compacto /></Box>
         </Box>
@@ -64,16 +64,12 @@ export default function TarjetaProducto({ producto }) {
       <Stack direction="row" spacing={1} sx={{ px: { xs: 1.25, sm: 1.5 }, pb: 1, alignItems: 'center', justifyContent: 'space-between' }}>
         <Box component="img" src={logo} alt="MotoPlanet" loading="lazy" sx={{ width: 36, height: 36, borderRadius: 1, objectFit: 'cover', bgcolor: 'common.white', border: '1px solid', borderColor: 'divider' }} />
         <Stack direction="row" spacing={1}>
-        <Tooltip title="Consultar">
-          <span>
-            <IconButton
-              href={hrefWa ?? undefined} disabled={!hrefWa} target="_blank" rel="noopener noreferrer" aria-label={`Consultar: ${nombre}`}
-              sx={{ width: 36, height: 36, '& svg': { fontSize: 18 }, bgcolor: 'whatsapp.main', color: 'common.white', '&:hover': { bgcolor: 'success.dark' } }}
-            >
-              <WhatsAppIcon />
-            </IconButton>
-          </span>
-        </Tooltip>
+        <BotonWhatsAppConsulta
+          armarMensaje={(nombre) => mensajeProducto(producto, url, colorActivo?.variantes?.[0]?.talla ?? null, nombre)}
+          etiqueta={`Consultar: ${nombre}`} origen="tarjeta_producto"
+          productos={[{ productoId: producto.id, productoColorId: colorActivo?.productoColorId ?? null }]}
+          sx={{ width: 36, height: 36, '& svg': { fontSize: 18 } }}
+        />
         <BotonAgregarConsulta producto={producto} compacto sx={{ width: 36, height: 36, '& svg': { fontSize: 18 } }} />
         </Stack>
       </Stack>

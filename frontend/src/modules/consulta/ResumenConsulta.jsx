@@ -3,17 +3,22 @@ import { Link } from 'react-router-dom'
 import { Box, Stack, Typography, Button, Divider, Alert, Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions, Skeleton } from '@mui/material'
 import WhatsAppIcon from '@mui/icons-material/WhatsApp'
 import { useConsulta } from './useConsulta'
-import { useTienda } from '../tienda/useTienda'
-import { construirEnlaceWhatsApp, mensajeConsulta } from '../whatsapp/whatsapp'
+import { mensajeConsulta } from '../whatsapp/whatsapp'
+import useFormularioWhatsApp from '../whatsapp/useFormularioWhatsApp'
+import FormularioContacto from '../whatsapp/FormularioContacto'
 import { formatearPrecio } from '../../shared/formato'
 import LineaConsulta from './LineaConsulta'
 
 // Contenido compartido por el panel lateral y la página /consulta
 export default function ResumenConsulta({ alNavegar }) {
   const { lineas, resueltas, totales, cargando, error, refrescar, vaciar } = useConsulta()
-  const { tienda } = useTienda()
   const [confirmarVaciar, setConfirmarVaciar] = useState(false)
   const [preguntarVaciar, setPreguntarVaciar] = useState(false)
+  // Productos cotizados: se envían todos al crear el contacto (ver plan §4/§7)
+  const productosContacto = resueltas.filter((l) => l.estado === 'ok').map((l) => ({
+    productoId: l.producto.id, productoColorId: l.color?.productoColorId ?? null, productoVarianteId: l.variante?.id ?? null, nota: null,
+  }))
+  const { dialogoAbierto, cerrarDialogo, solicitar, confirmarDesdeFormulario, habilitado } = useFormularioWhatsApp()
 
   if (!lineas.length) {
     return (
@@ -26,15 +31,18 @@ export default function ResumenConsulta({ alNavegar }) {
   }
 
   const sinDatos = cargando && resueltas.every((l) => !l.producto)
-  const mensaje = sinDatos ? null : mensajeConsulta(resueltas, totales)
-  const href = mensaje ? construirEnlaceWhatsApp(tienda?.whatsapp, mensaje.texto) : null
   const pendientesTalla = resueltas.filter((l) => l.estado === 'elegir_talla').length
+
+  const alConsultar = () => {
+    setPreguntarVaciar(true)
+    solicitar((nombre) => mensajeConsulta(resueltas, totales, nombre)?.texto ?? '')
+  }
 
   return (
     <Box>
       {error && <Alert severity="error" sx={{ mb: 2 }} action={<Button color="inherit" size="small" onClick={refrescar}>Reintentar</Button>}>No pudimos actualizar los precios. {error.message}</Alert>}
       {sinDatos ? (
-        <Stack spacing={1.5} role="status" aria-label="Cargando tu consulta">{lineas.map((l) => <Skeleton key={`${l.slug}${l.varianteId}`} variant="rectangular" height={88} />)}</Stack>
+        <Stack spacing={1.5} role="status" aria-label="Cargando tu consulta">{lineas.map((l) => <Skeleton key={`${l.slug}${l.colorId}${l.varianteId}`} variant="rectangular" height={88} />)}</Stack>
       ) : (
         <Box component="ul" sx={{ p: 0, m: 0 }}>
           {resueltas.map((l) => <LineaConsulta key={l.clave} linea={l} alNavegar={alNavegar} />)}
@@ -56,12 +64,10 @@ export default function ResumenConsulta({ alNavegar }) {
           Precios de referencia sujetos a confirmación. El equipo de MotoPlanet te confirma disponibilidad y precio final.
         </Typography>
         {pendientesTalla > 0 && <Alert severity="warning" sx={{ mt: 2 }}>Hay {pendientesTalla} producto{pendientesTalla > 1 ? 's' : ''} sin talla válida; no se incluirá{pendientesTalla > 1 ? 'n' : ''} en el mensaje.</Alert>}
-        {mensaje?.omitidos > 0 && <Alert severity="info" sx={{ mt: 2 }}>El mensaje es largo: se detallan {mensaje.incluidos} productos y se indicará que hay {mensaje.omitidos} más.</Alert>}
-        {!tienda?.whatsapp && <Alert severity="info" sx={{ mt: 2 }}>El WhatsApp de la tienda no está disponible en este momento.</Alert>}
+        {!habilitado && <Alert severity="info" sx={{ mt: 2 }}>El WhatsApp de la tienda no está disponible en este momento.</Alert>}
         <Button
           fullWidth size="large" variant="contained" color="whatsapp" startIcon={<WhatsAppIcon />} sx={{ mt: 2, minHeight: 52 }}
-          href={href ?? undefined} disabled={!href} target="_blank" rel="noopener noreferrer"
-          onClick={() => setPreguntarVaciar(true)}
+          disabled={!habilitado} onClick={alConsultar}
         >
           Consultar
         </Button>
@@ -85,6 +91,10 @@ export default function ResumenConsulta({ alNavegar }) {
           <Button variant="contained" onClick={() => { vaciar(); setPreguntarVaciar(false) }}>Vaciar lista</Button>
         </DialogActions>
       </Dialog>
+      <FormularioContacto
+        abierto={dialogoAbierto} onCerrar={cerrarDialogo} onConfirmar={confirmarDesdeFormulario}
+        origen="consulta" productos={productosContacto}
+      />
     </Box>
   )
 }

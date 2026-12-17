@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert'
 import {
-  agregarLinea, cambiarVariante, cambiarCantidad, deserializar, resolverLineas, calcularTotales, claveLinea, MAX_CANTIDAD,
+  agregarLinea, cambiarColorYVariante, cambiarCantidad, deserializar, resolverLineas, calcularTotales, claveLinea, MAX_CANTIDAD,
 } from '../src/modules/consulta/consultaEstado.js'
 import { mensajeConsulta, construirEnlaceWhatsApp, MAX_TEXTO_CODIFICADO } from '../src/modules/whatsapp/whatsapp.js'
 
@@ -22,25 +22,25 @@ test('agrupa por producto y talla', () => {
   l = agregarLinea(l, { slug: 'casco', varianteId: 2, talla: 'L' })
   l = agregarLinea(l, { slug: 'intercom' })
   l = agregarLinea(l, { slug: 'intercom' })
-  assert.deepStrictEqual(l.map((x) => [claveLinea(x), x.cantidad]), [['casco#1', 2], ['casco#2', 1], ['intercom#-', 2]])
+  assert.deepStrictEqual(l.map((x) => [claveLinea(x), x.cantidad]), [['casco#-#1', 2], ['casco#-#2', 1], ['intercom#-#-', 2]])
 })
 
 test('cambiar a una talla ya presente fusiona cantidades', () => {
-  const l = [{ slug: 'casco', varianteId: 1, talla: 'M', cantidad: 2 }, { slug: 'casco', varianteId: 2, talla: 'L', cantidad: 3 }]
-  const r = cambiarVariante(l, 'casco#2', { varianteId: 1, talla: 'M' })
-  assert.deepStrictEqual(r, [{ slug: 'casco', varianteId: 1, talla: 'M', cantidad: 5 }])
+  const l = [{ slug: 'casco', colorId: null, varianteId: 1, talla: 'M', cantidad: 2 }, { slug: 'casco', colorId: null, varianteId: 2, talla: 'L', cantidad: 3 }]
+  const r = cambiarColorYVariante(l, 'casco#-#2', { colorId: null, varianteId: 1, talla: 'M' })
+  assert.deepStrictEqual(r, [{ slug: 'casco', colorId: null, varianteId: 1, talla: 'M', cantidad: 5 }])
 })
 
 test('cantidad acotada entre 1 y el máximo', () => {
-  const l = [{ slug: 'intercom', varianteId: null, talla: null, cantidad: 1 }]
-  assert.strictEqual(cambiarCantidad(l, 'intercom#-', 0)[0].cantidad, 1)
-  assert.strictEqual(cambiarCantidad(l, 'intercom#-', 999)[0].cantidad, MAX_CANTIDAD)
+  const l = [{ slug: 'intercom', colorId: null, varianteId: null, talla: null, cantidad: 1 }]
+  assert.strictEqual(cambiarCantidad(l, 'intercom#-#-', 0)[0].cantidad, 1)
+  assert.strictEqual(cambiarCantidad(l, 'intercom#-#-', 999)[0].cantidad, MAX_CANTIDAD)
 })
 
 test('deserializar tolera datos corruptos', () => {
   assert.deepStrictEqual(deserializar('no-json'), [])
   assert.deepStrictEqual(deserializar('{"a":1}'), [])
-  assert.deepStrictEqual(deserializar('[{"slug":"x","cantidad":"3"},{"nada":1}]'), [{ slug: 'x', varianteId: null, talla: null, cantidad: 3 }])
+  assert.deepStrictEqual(deserializar('[{"slug":"x","cantidad":"3"},{"nada":1}]'), [{ slug: 'x', colorId: null, varianteId: null, talla: null, cantidad: 3 }])
 })
 
 test('resuelve precios vigentes, sin precio y productos retirados', () => {

@@ -12,6 +12,8 @@ export const eliminarRecurso = (recurso, id) => solicitar(`/admin/${recurso}/${i
 export const obtenerTiendaAdmin = (signal) => solicitar('/admin/tienda', { signal })
 export const guardarTienda = (cuerpo) => solicitar('/admin/tienda', { metodo: 'PUT', cuerpo })
 
+export const obtenerProducto = (id, signal) => solicitar(`/admin/productos/${id}`, { signal })
+
 export const listarImagenes = (productoId, signal) => solicitar(`/admin/productos/${productoId}/imagenes`, { signal })
 export const subirImagen = (productoId, archivo, textoAlt) => {
   const f = new FormData()
@@ -35,3 +37,32 @@ export const subirImagenHero = (archivo) => {
   f.append('imagen', archivo)
   return solicitar('/admin/hero-slides/imagen', { metodo: 'POST', formData: f })
 }
+
+// Marcas: subida del logo (la marca ya debe existir con un id)
+export const subirLogoMarca = (marcaId, archivo) => {
+  const f = new FormData()
+  f.append('imagen', archivo)
+  return solicitar(`/admin/marcas/${marcaId}/logo`, { metodo: 'POST', formData: f })
+}
+
+// Inventario (no es CRUD genérico: consolidado/por sede + ajuste manual con trazabilidad)
+export const listarInventario = (sedeId, signal) => solicitar(`/admin/inventario${sedeId ? `?sede_id=${sedeId}` : ''}`, { signal })
+export const listarMovimientosInventario = (params = {}, signal) => {
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''))
+  const s = q.toString()
+  return solicitar(`/admin/inventario/movimientos${s ? `?${s}` : ''}`, { signal })
+}
+export const ajustarInventario = (cuerpo) => solicitar('/admin/inventario/ajuste', { metodo: 'POST', cuerpo })
+
+// Contactos (CRM de WhatsApp): filtros, detalle con historial/productos, cambio de estado
+export const listarContactos = (params = {}, signal) => {
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''))
+  const s = q.toString()
+  return solicitar(`/admin/contactos${s ? `?${s}` : ''}`, { signal })
+}
+export const obtenerContacto = (id, signal) => solicitar(`/admin/contactos/${id}`, { signal })
+export const cambiarEstadoContacto = (id, estado, comentario) => solicitar(`/admin/contactos/${id}/estado`, { metodo: 'PATCH', cuerpo: { estado, comentario } })
+
+// Ventas: registro administrativo RETROACTIVO de una venta ya acordada (nunca checkout en línea)
+export const listarVentas = (signal) => solicitar('/admin/ventas', { signal })
+export const confirmarVenta = (cuerpo) => solicitar('/admin/ventas', { metodo: 'POST', cuerpo })

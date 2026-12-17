@@ -5,10 +5,14 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
+    "start:prod": "NODE_ENV=production node src/server.js",
     "dev": "nodemon src/server.js",
-    "migrar": "node src/infra/db/migrar.js",
     "seed": "node src/infra/db/seed.js",
     "test": "node --test test/*.test.js",
+    "test:unit": "node --test test/validacion.test.js test/validar-colores.test.js",
+    "test:integration": "node --test test/integracion.*.test.js test/precio-efectivo.test.js test/variantes.test.js test/hero-slides.test.js",
+    "test:coverage": "node --test --experimental-test-coverage test/*.test.js",
+    "validate": "npm test",
     "usuarios": "node data/usuarios.js"
   },
   "keywords": [],
@@ -26,6 +30,12 @@
   },
   "devDependencies": {
     "nodemon": "^3.1.14"
+  },
+  "overrides": {
+    "tar": "^8.1.9",
+    "nodemon": {
+      "minimatch": "^11.0.13"
+    }
   },
   "nodemonConfig": {
     "watch": [

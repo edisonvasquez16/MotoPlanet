@@ -17,6 +17,8 @@ export default function useFiltrosUrl() {
       disponible: p.get('disponible') === 'true' || p.get('disponible') === 'false' ? p.get('disponible') : '',
       precioMin: p.get('precioMin') ? Number(p.get('precioMin')) : null,
       precioMax: p.get('precioMax') ? Number(p.get('precioMax')) : null,
+      modeloMoto: p.get('modeloMoto') ?? '',
+      modeloCasco: p.get('modeloCasco') ?? '',
       orden: p.get('orden') ?? 'nombre',
       pagina: Math.max(1, Math.floor(Number(p.get('pagina'))) || 1),
       // La URL contradice a la UI: `limite` no soportado o `pagina` inválida/redundante
@@ -38,10 +40,10 @@ export default function useFiltrosUrl() {
     }, opciones)
   }, [setParams])
 
-  const limpiar = useCallback(() => cambiar({ marca: [], talla: [], disponible: '', precioMin: null, precioMax: null }), [cambiar])
+  const limpiar = useCallback(() => cambiar({ marca: [], talla: [], disponible: '', precioMin: null, precioMax: null, modeloMoto: '', modeloCasco: '' }), [cambiar])
 
   const hayFiltros = filtros.marca.length > 0 || filtros.talla.length > 0 || filtros.disponible !== '' ||
-    filtros.precioMin != null || filtros.precioMax != null
+    filtros.precioMin != null || filtros.precioMax != null || filtros.modeloMoto !== '' || filtros.modeloCasco !== ''
 
   return { filtros, cambiar, limpiar, hayFiltros }
 }

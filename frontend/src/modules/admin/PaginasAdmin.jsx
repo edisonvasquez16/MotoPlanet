@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { Box, Button, TextField, Alert, Autocomplete, Paper } from '@mui/material'
 import TablaCrud from './TablaCrud'
 import GaleriaImagenes from './GaleriaImagenes'
-import EditorVariantes from './EditorVariantes'
+import LogoMarca from './LogoMarca'
+import EditorColores from './EditorColores'
+import EditorFilasGuia from './EditorFilasGuia'
 import useDatos from '../../shared/useDatos'
 import { Estado } from '../../shared/Estados'
 import EncabezadoModulo from './ui/EncabezadoModulo'
@@ -11,13 +13,14 @@ import { useAviso } from './ui/useAviso'
 import { MODULOS } from './metadatosModulos'
 import { construirEnlaceWhatsApp } from '../whatsapp/whatsapp'
 import { listarRecurso, obtenerTiendaAdmin, guardarTienda } from './servicioAdmin'
+import { solicitar } from '../../services/apiClient'
 
 export function AdminCategorias() {
   return (
     <TablaCrud recurso="categorias" titulo="Categorías" valoresIniciales={{ activa: 1, orden: 0 }}
       campos={[
         { nombre: 'nombre', etiqueta: 'Nombre', requerido: true, enTabla: true },
-        { nombre: 'slug', etiqueta: 'Slug (URL)', enTabla: true, ayuda: 'Opcional; se genera del nombre' },
+        { nombre: 'slug', etiqueta: 'Slug (URL)', enTabla: true },
         { nombre: 'orden', etiqueta: 'Orden', tipo: 'numero', enTabla: true },
         { nombre: 'admite_subcategorias', etiqueta: 'Admite subcategorías', tipo: 'booleano', enTabla: true },
         { nombre: 'activa', etiqueta: 'Activa', tipo: 'booleano', enTabla: true },
@@ -34,12 +37,12 @@ export function AdminSubcategorias() {
     <TablaCrud recurso="subcategorias" titulo="Subcategorías" valoresIniciales={{ activa: 1, orden: 0 }}
       campos={[
         { nombre: 'nombre', etiqueta: 'Nombre', requerido: true, enTabla: true },
-        { nombre: 'categoria_id', etiqueta: 'Categoría principal', tipo: 'select', opciones: padres, requerido: true, ayuda: 'Solo categorías que admiten subcategorías' },
+        { nombre: 'categoria_id', etiqueta: 'Categoría principal', tipo: 'select', opciones: padres, requerido: true},
         { nombre: 'categoria_nombre', etiqueta: 'Categoría', enTabla: true, soloLectura: true },
         { nombre: 'descripcion', etiqueta: 'Descripción', tipo: 'multilinea' },
-        { nombre: 'slug', etiqueta: 'Slug (URL)', enTabla: true, ayuda: 'Opcional; se genera del nombre' },
-        { nombre: 'orden', etiqueta: 'Orden', tipo: 'numero', enTabla: true, ayuda: 'Menor número aparece primero' },
-        { nombre: 'activa', etiqueta: 'Activa', tipo: 'booleano', enTabla: true, ayuda: 'Inactiva: se oculta al cliente; sus productos se conservan' },
+        { nombre: 'slug', etiqueta: 'Slug (URL)', enTabla: true},
+        { nombre: 'orden', etiqueta: 'Orden', tipo: 'numero', enTabla: true},
+        { nombre: 'activa', etiqueta: 'Activa', tipo: 'booleano', enTabla: true},
       ]}
       validar={(f, filas, editando) => (filas.some((x) => x.id !== editando?.id && Number(x.categoria_id) === Number(f.categoria_id) && normalizar(x.nombre) === normalizar(f.nombre))
         ? 'Ya existe una subcategoría con ese nombre en la categoría principal.' : '')}
@@ -50,10 +53,78 @@ export function AdminSubcategorias() {
 
 export function AdminMarcas() {
   return (
-    <TablaCrud recurso="marcas" titulo="Marcas" valoresIniciales={{}}
+    <TablaCrud recurso="marcas" titulo="Marcas" valoresIniciales={{ activa: 1, tipos: 'producto' }}
       campos={[
         { nombre: 'nombre', etiqueta: 'Nombre', requerido: true, enTabla: true },
-        { nombre: 'slug', etiqueta: 'Slug (URL)', enTabla: true, ayuda: 'Opcional; se genera del nombre' },
+        { nombre: 'slug', etiqueta: 'Slug (URL)', enTabla: true},
+        { nombre: 'tipos', etiqueta: 'Tipos (separados por coma)', enTabla: true},
+        { nombre: 'descripcion', etiqueta: 'Descripción', tipo: 'multilinea' },
+      ]}
+      extra={({ editando, formulario, setFormulario }) => (
+        editando?.id
+          ? <LogoMarca marcaId={editando.id} formulario={formulario} setFormulario={setFormulario} />
+          : <Alert severity="info" sx={{ mt: 2 }}>Guarda la marca para poder subir el logo.</Alert>
+      )} />
+  )
+}
+
+export function AdminColores() {
+  return (
+    <TablaCrud recurso="colores" titulo="Colores" valoresIniciales={{}}
+      campos={[
+        { nombre: 'nombre', etiqueta: 'Nombre', requerido: true, enTabla: true },
+        { nombre: 'slug', etiqueta: 'Slug (URL)', enTabla: true},
+        { nombre: 'hex_referencia', etiqueta: 'Color (hex)', enTabla: true},
+      ]} />
+  )
+}
+
+export function AdminGuiasTallas() {
+  const { datos } = useDatos((s) => listarRecurso('marcas', s), [])
+  const marcas = (datos?.datos ?? []).map((m) => ({ valor: m.id, texto: m.nombre }))
+  const { datos: datosCategorias } = useDatos((s) => listarRecurso('categorias', s), [])
+  const categoriasOpciones = (datosCategorias?.datos ?? []).map((c) => ({ valor: c.id, texto: c.nombre }))
+  return (
+    <TablaCrud recurso="guias-tallas" titulo="Guías de tallas" valoresIniciales={{ activa: 1, filas: [] }}
+      campos={[
+        { nombre: 'nombre', etiqueta: 'Nombre', requerido: true, enTabla: true },
+        { nombre: 'marca_id', etiqueta: 'Marca', tipo: 'select', opciones: marcas, requerido: true, enTabla: true, valorTabla: (f) => marcas.find((m) => m.valor === f.marca_id)?.texto },
+        { nombre: 'categoria_id', etiqueta: 'Categoría', tipo: 'select', opciones: categoriasOpciones, enTabla: true, valorTabla: (f) => categoriasOpciones.find((c) => c.valor === f.categoria_id)?.texto},
+        { nombre: 'unidad', etiqueta: 'Unidad', enTabla: true},
+        { nombre: 'activa', etiqueta: 'Activa', tipo: 'booleano', enTabla: true },
+      ]}
+      extra={({ formulario, setFormulario }) => (
+        <EditorFilasGuia filas={formulario.filas ?? []} onCambiar={(filas) => setFormulario((f) => ({ ...f, filas }))} />
+      )} />
+  )
+}
+
+export function AdminMotosModelos() {
+  const { datos } = useDatos((s) => listarRecurso('marcas', s), [])
+  const marcas = (datos?.datos ?? []).filter((m) => (m.tipos ?? '').split(',').map((t) => t.trim()).includes('moto')).map((m) => ({ valor: m.id, texto: m.nombre }))
+  return (
+    <TablaCrud recurso="motos-modelos" titulo="Modelos de moto" valoresIniciales={{ activo: 1 }}
+      campos={[
+        { nombre: 'nombre', etiqueta: 'Nombre', requerido: true, enTabla: true },
+        { nombre: 'marca_id', etiqueta: 'Marca', tipo: 'select', opciones: marcas, requerido: true, enTabla: true, valorTabla: (f) => marcas.find((m) => m.valor === f.marca_id)?.texto},
+        { nombre: 'slug', etiqueta: 'Slug (URL)', enTabla: true},
+        { nombre: 'anio_inicio', etiqueta: 'Año inicio', tipo: 'numero', enTabla: true },
+        { nombre: 'anio_fin', etiqueta: 'Año fin', tipo: 'numero', enTabla: true },
+        { nombre: 'activo', etiqueta: 'Activo', tipo: 'booleano', enTabla: true },
+      ]} />
+  )
+}
+
+export function AdminCascosModelos() {
+  const { datos } = useDatos((s) => listarRecurso('marcas', s), [])
+  const marcas = (datos?.datos ?? []).filter((m) => (m.tipos ?? '').split(',').map((t) => t.trim()).includes('casco')).map((m) => ({ valor: m.id, texto: m.nombre }))
+  return (
+    <TablaCrud recurso="cascos-modelos" titulo="Modelos de casco" valoresIniciales={{ activo: 1 }}
+      campos={[
+        { nombre: 'nombre', etiqueta: 'Nombre', requerido: true, enTabla: true },
+        { nombre: 'marca_id', etiqueta: 'Marca', tipo: 'select', opciones: marcas, requerido: true, enTabla: true, valorTabla: (f) => marcas.find((m) => m.valor === f.marca_id)?.texto},
+        { nombre: 'slug', etiqueta: 'Slug (URL)', enTabla: true},
+        { nombre: 'activo', etiqueta: 'Activo', tipo: 'booleano', enTabla: true },
       ]} />
   )
 }
@@ -65,11 +136,16 @@ export function AdminProductos() {
   const marcas = (datosMarcas?.datos ?? []).map((m) => ({ valor: m.id, texto: m.nombre }))
   const { datos: datosSubs } = useDatos((s) => listarRecurso('subcategorias', s), [])
   const subcategorias = datosSubs?.datos ?? []
+  const { datos: datosColores } = useDatos((s) => listarRecurso('colores', s), [])
+  const coloresDisponibles = datosColores?.datos ?? []
+  const { datos: datosGuias } = useDatos((s) => listarRecurso('guias-tallas', s), [])
+  const guias = (datosGuias?.datos ?? []).map((g) => ({ valor: g.id, texto: g.nombre }))
   const categoriasLista = datos?.datos ?? []
   const admiteSubs = (f) => categoriasLista.find((c) => c.id === f.categoria_id)?.admite_subcategorias
   return (
-    <TablaCrud recurso="productos" titulo="Productos" valoresIniciales={{ activo: 1, destacado: 0, variantes: [] }}
+    <TablaCrud recurso="productos" titulo="Productos" valoresIniciales={{ activo: 1, destacado: 0, colores: [] }}
       campos={[
+        { nombre: 'id', etiqueta: 'ID', soloLectura: true, enTabla: true },
         { nombre: 'nombre', etiqueta: 'Nombre', requerido: true, enTabla: true },
         // Al cambiar de categoría se limpia la subcategoría para no dejar un cruce padre/subcategoría
         {
@@ -82,20 +158,30 @@ export function AdminProductos() {
         },
         { nombre: 'categoria_id', etiqueta: 'Categoría', tipo: 'select', opciones: categorias, requerido: true, alCambiar: (f, v) => ({ ...f, categoria_id: v, subcategoria_id: '' }) },
         {
-          nombre: 'subcategoria_id', etiqueta: 'Subcategoría', tipo: 'select', ayuda: 'Opcional; solo en categorías que admiten subcategorías',
+          nombre: 'subcategoria_id', etiqueta: 'Subcategoría', tipo: 'select',
           opcionesDe: (f) => subcategorias.filter((x) => x.categoria_id === f.categoria_id).map((x) => ({ valor: x.id, texto: x.activa ? x.nombre : `${x.nombre} (inactiva)` })),
           deshabilitadoSi: (f) => !f.categoria_id || !admiteSubs(f),
         },
-        { nombre: 'marca_id', etiqueta: 'Marca', tipo: 'select', opciones: marcas, ayuda: 'Opcional' },
+        { nombre: 'marca_id', etiqueta: 'Marca', tipo: 'select', opciones: marcas },
+        { nombre: 'guia_tallas_id', etiqueta: 'Guía de tallas', tipo: 'select', opciones: guias},
         { nombre: 'referencia', etiqueta: 'Referencia', enTabla: true },
         { nombre: 'precio', etiqueta: 'Precio (COP)', tipo: 'numero', enTabla: true, ayuda: 'Déjalo vacío para mostrar "Consultar precio"' },
+        {
+          nombre: 'existencias', etiqueta: 'Existencias', soloLectura: true, enTabla: true,
+          ayuda: 'Total consolidado entre sedes; se calcula desde el módulo Inventario',
+          valorTabla: (f) => f.existencias > 0 ? f.existencias : 'Agotado',
+        },
         { nombre: 'descripcion', etiqueta: 'Descripción', tipo: 'multilinea' },
         { nombre: 'destacado', etiqueta: 'Destacado', tipo: 'booleano' },
         { nombre: 'activo', etiqueta: 'Visible', tipo: 'booleano', enTabla: true },
       ]}
       extra={({ editando, formulario, setFormulario }) => (
         <>
-          <EditorVariantes variantes={formulario.variantes ?? []} onCambiar={(variantes) => setFormulario((f) => ({ ...f, variantes }))} />
+          <EditorColores colores={formulario.colores ?? []} coloresDisponibles={coloresDisponibles} onCambiar={(colores) => setFormulario((f) => ({ ...f, colores }))} />
+          {/* Compatibilidad con modelos de moto/casco (Fase 2, §6 del plan): pendiente por prioridad de tiempo
+              en favor de colores + guía de tallas, que son los cambios más críticos de este alcance.
+              Puede agregarse luego un Autocomplete multi-select sobre /api/motos-modelos y /api/cascos-modelos,
+              enviando `modelosMoto`/`modelosCasco` en el cuerpo (el backend ya expone `guardarCompatibilidad`). */}
           {editando?.id
             ? <GaleriaImagenes productoId={editando.id} />
             : <Alert severity="info" sx={{ mt: 2 }}>Guarda el producto para poder subir imágenes.</Alert>}
@@ -112,8 +198,7 @@ export function AdminPromociones() {
       preparar={async (base, fila) => {
         if (!fila) return base
         // Los productos asociados no vienen en el listado; se consultan en la API pública
-        const r = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:3001'}/api/promociones?limite=50`)
-        const j = await r.json().catch(() => ({ datos: [] }))
+        const j = await solicitar('/promociones?limite=50').catch(() => ({ datos: [] }))
         const publica = j.datos.find((p) => p.id === fila.id)
         return { ...base, productos: publica ? publica.productos.map((p) => p.id) : [] }
       }}
@@ -170,7 +255,7 @@ export function AdminSedes() {
       campos={[
         { nombre: 'nombre', etiqueta: 'Nombre de la sede', requerido: true, enTabla: true },
         { nombre: 'direccion', etiqueta: 'Dirección', requerido: true, enTabla: true },
-        { nombre: 'mapa_url', etiqueta: 'URL de Google Maps (https://)', requerido: true, enTabla: true, ayuda: 'Enlace de Maps de esta sede; alimenta el botón «Cómo llegar»' },
+        { nombre: 'mapa_url', etiqueta: 'URL de Google Maps (https://)', requerido: true, enTabla: true},
         { nombre: 'orden', etiqueta: 'Orden', tipo: 'numero', enTabla: true },
         { nombre: 'activa', etiqueta: 'Visible', tipo: 'booleano', enTabla: true },
       ]} />
@@ -196,7 +281,7 @@ function FormularioTienda({ inicial, alGuardar }) {
       <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
         <SeccionFormulario titulo="Contacto y WhatsApp">
           {campo('nombre', 'Nombre', { required: true })}
-          {campo('whatsapp', 'WhatsApp comercial', { required: true, helperText: 'Solo dígitos, 10 dígitos (el sitio antepone 57)' })}
+          {campo('whatsapp', 'WhatsApp comercial', { required: true})}
           {construirEnlaceWhatsApp(f.whatsapp, 'Hola MotoPlanet') && (
             <Button size="small" href={construirEnlaceWhatsApp(f.whatsapp, 'Hola MotoPlanet')} target="_blank" rel="noopener noreferrer">Probar enlace de WhatsApp</Button>
           )}

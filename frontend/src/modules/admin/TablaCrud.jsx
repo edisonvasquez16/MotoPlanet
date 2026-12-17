@@ -57,10 +57,23 @@ export default function TablaCrud({ recurso, titulo, campos, valoresIniciales = 
         cuerpo[c.nombre] = c.tipo === 'numero' ? (v === '' || v == null ? null : Number(v)) : (v === '' ? null : v)
       })
       if (formulario.productos) cuerpo.productos = formulario.productos
-      if (Array.isArray(formulario.variantes)) {
+      if (Array.isArray(formulario.colores)) {
+        cuerpo.colores = formulario.colores
+          .filter((c) => c.colorId)
+          .map(({ id, colorId, referencia, orden, activo, variantes }) => ({
+            id, colorId: Number(colorId), referencia: referencia || null, orden: orden ?? 0, activo: activo ?? 1,
+            variantes: (variantes ?? []).filter((v) => String(v.talla ?? '').trim())
+              .map(({ talla, precio }) => ({ talla, precio: precio ?? null })),
+          }))
+      } else if (Array.isArray(formulario.variantes)) {
         cuerpo.variantes = formulario.variantes
           .filter((v) => String(v.talla ?? '').trim())
-          .map(({ talla, precio, disponible }) => ({ talla, precio: precio ?? null, disponible: disponible ?? null }))
+          .map(({ talla, precio }) => ({ talla, precio: precio ?? null }))
+      }
+      if (Array.isArray(formulario.filas)) {
+        cuerpo.filas = formulario.filas
+          .filter((f) => String(f.talla ?? '').trim())
+          .map(({ talla, medida1, medida2, equivalencia, orden }) => ({ talla, medida1: medida1 || null, medida2: medida2 || null, equivalencia: equivalencia || null, orden: orden ?? 0 }))
       }
       if (formulario.rol && !cuerpo.rol) cuerpo.rol = formulario.rol
       const r = editando.id ? await actualizarRecurso(recurso, editando.id, cuerpo) : await crearRecurso(recurso, cuerpo)
@@ -166,8 +179,8 @@ export default function TablaCrud({ recurso, titulo, campos, valoresIniciales = 
                 <TableRow key={f.id} hover>
                   {campos.filter((c) => c.enTabla).map((c) => <TableCell key={c.nombre}>{valorCelda(f, c)}</TableCell>)}
                   <TableCell align="right">
-                    <Tooltip title="Editar"><IconButton aria-label="Editar" onClick={() => abrir(f)}><EditIcon /></IconButton></Tooltip>
-                    {!opcionesExtra?.sinEliminar && <Tooltip title="Eliminar"><IconButton aria-label="Eliminar" onClick={() => borrar(f)}><DeleteIcon /></IconButton></Tooltip>}
+                    <Tooltip title="Editar"><IconButton size="small" aria-label="Editar" onClick={() => abrir(f)}><EditIcon fontSize="small" /></IconButton></Tooltip>
+                    {!opcionesExtra?.sinEliminar && <Tooltip title="Eliminar"><IconButton size="small" aria-label="Eliminar" onClick={() => borrar(f)}><DeleteIcon fontSize="small" /></IconButton></Tooltip>}
                   </TableCell>
                 </TableRow>
               ))}
@@ -185,6 +198,7 @@ export default function TablaCrud({ recurso, titulo, campos, valoresIniciales = 
         <DialogTitle>{editando?.id ? 'Editar' : 'Nuevo'} · {titulo}</DialogTitle>
         <DialogContent dividers>
           {errorForm && <Alert severity="error" role="alert" sx={{ mb: 2 }}>{errorForm}</Alert>}
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
           {campos.map((c) => {
             if (c.soloLectura) return null
             const valor = formulario[c.nombre] ?? ''
@@ -193,7 +207,7 @@ export default function TablaCrud({ recurso, titulo, campos, valoresIniciales = 
             const deshabilitado = c.deshabilitadoSi?.(formulario) ?? false
             if (c.tipo === 'lista') {
               return (
-                <Box key={c.nombre}>
+                <Box key={c.nombre} sx={{ flex: '1 1 100%' }}>
                   <TextField
                     label={c.etiqueta} fullWidth margin="dense" helperText={c.ayuda}
                     value={Array.isArray(formulario[c.nombre]) ? formulario[c.nombre].join(', ') : (formulario[c.nombre] ?? '')}
@@ -206,7 +220,7 @@ export default function TablaCrud({ recurso, titulo, campos, valoresIniciales = 
               )
             }
             if (c.tipo === 'booleano') {
-              return <FormControlLabel key={c.nombre} sx={{ display: 'block' }} label={c.etiqueta}
+              return <FormControlLabel key={c.nombre} sx={{ display: 'block', flex: '1 1 100%' }} label={c.etiqueta}
                 control={<Switch checked={!!formulario[c.nombre]} onChange={(e) => cambiar(e.target.checked ? 1 : 0)} />} />
             }
             return (
@@ -215,13 +229,15 @@ export default function TablaCrud({ recurso, titulo, campos, valoresIniciales = 
                 select={c.tipo === 'select'} multiline={c.tipo === 'multilinea'} minRows={c.tipo === 'multilinea' ? 3 : undefined}
                 type={c.tipo === 'numero' ? 'number' : c.tipo === 'fecha' ? 'date' : c.tipo === 'password' ? 'password' : 'text'}
                 slotProps={c.tipo === 'fecha' ? { inputLabel: { shrink: true } } : c.tipo === 'select' ? { select: { MenuProps: { slotProps: { paper: { sx: { maxHeight: 240 } } } } } } : undefined}
-                required={c.requerido} disabled={deshabilitado} fullWidth margin="dense" helperText={c.ayuda}
+                required={c.requerido} disabled={deshabilitado} margin="dense" helperText={c.ayuda}
+                sx={{ flex: c.tipo === 'multilinea' ? '1 1 100%' : '1 1 260px' }}
               >
                 {c.tipo === 'select' && !c.requerido && <MenuItem value=""><em>Ninguna</em></MenuItem>}
                 {c.tipo === 'select' && opciones.map((o) => <MenuItem key={o.valor} value={o.valor}>{o.texto}</MenuItem>)}
               </TextField>
             )
           })}
+          </Box>
           {extra && extra({ formulario, setFormulario, editando })}
         </DialogContent>
         <DialogActions>

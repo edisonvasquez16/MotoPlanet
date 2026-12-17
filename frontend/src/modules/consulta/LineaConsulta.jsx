@@ -16,7 +16,7 @@ export default function LineaConsulta({ linea, alNavegar }) {
   const [dialogo, setDialogo] = useState(false)
   const p = linea.producto
   const nombre = p ? normalizarNombre(p.nombre) : linea.slug
-  const tieneTallas = (p?.variantes ?? []).length > 0
+  const tieneTallas = p ? ((linea.color?.variantes ?? p.variantes ?? []).length > 0) : false
 
   if (linea.estado === 'no_disponible') {
     return (
@@ -35,7 +35,7 @@ export default function LineaConsulta({ linea, alNavegar }) {
         {p.marca?.nombre && <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, textTransform: 'uppercase' }}>{p.marca.nombre}</Typography>}
         <Typography sx={{ fontWeight: 600, lineHeight: 1.3, overflowWrap: 'anywhere' }}>{nombre}</Typography>
         <Typography variant="body2" color="text.secondary">
-          {[p.referencia && `Ref. ${p.referencia}`, linea.talla && `Talla ${linea.talla}`].filter(Boolean).join(' · ')}
+          {[p.referencia && `Ref. ${p.referencia}`, linea.colorNombre && `Color ${linea.colorNombre}`, linea.talla && `Talla ${linea.talla}`].filter(Boolean).join(' · ')}
           {tieneTallas && (
             <Button size="small" onClick={() => setDialogo(true)} sx={{ ml: 0.5, minHeight: 32 }} aria-label={`Cambiar talla de ${nombre}`}>
               {linea.estado === 'elegir_talla' ? 'Elegir talla' : 'Cambiar'}
@@ -70,8 +70,8 @@ export default function LineaConsulta({ linea, alNavegar }) {
       </IconButton>
       {dialogo && (
         <DialogoTalla
-          producto={p} abierto={dialogo} inicial={linea.variante} textoConfirmar="Guardar talla" onCerrar={() => setDialogo(false)}
-          onConfirmar={(v) => { cambiarVariante(linea.clave, v); setDialogo(false) }}
+          producto={p} color={linea.color} abierto={dialogo} inicial={linea.variante} textoConfirmar="Guardar talla" onCerrar={() => setDialogo(false)}
+          onConfirmar={(v) => { cambiarVariante(linea.clave, linea.color, v); setDialogo(false) }}
         />
       )}
     </Box>

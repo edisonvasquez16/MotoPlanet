@@ -7,7 +7,7 @@ Catálogo digital (vitrina) de la tienda física de motos y accesorios MotoPlane
 | Capa | Tecnología |
 | --- | --- |
 | Backend | Node.js + Express 5 (JavaScript, CommonJS), `sqlite3`, `bcrypt`, `multer`, `express-rate-limit`, `cookie-parser`, `cors`, `dotenv` |
-| Base de datos | SQLite en `backend/data/motoplanet.db`, migraciones SQL versionadas |
+| Base de datos | SQLite en `backend/data/motoplanet.db`, esquema único en `infra/db/esquema.sql` (aplicado en cada arranque) |
 | Frontend | React 19 + Vite + Material UI + React Router (JavaScript, `.jsx`) |
 | Imágenes | Archivos en `backend/uploads/`, servidos en `/uploads` |
 
@@ -16,11 +16,11 @@ Catálogo digital (vitrina) de la tienda física de motos y accesorios MotoPlane
 ```bash
 cp .env.example .env            # completar SESSION_SECRET, ADMIN_EMAIL y ADMIN_PASSWORD
 npm run install:todo            # instala raíz, backend y frontend
-npm run seed                    # migraciones + datos de ejemplo + primer administrador
+npm run seed                    # esquema + datos de ejemplo + primer administrador
 npm run dev                     # API en :3001 y sitio en :5173 (concurrently)
 ```
 
-Otros scripts: `npm run build` (build del frontend), `npm run lint` (ESLint frontend), `npm --prefix backend test` (pruebas `node --test`), `npm --prefix backend run migrar` (solo migraciones).
+Otros scripts: `npm run build` (build del frontend), `npm run lint` (ESLint frontend), `npm --prefix backend test` (pruebas `node --test`).
 
 `npm run seed` es idempotente. Cambia el WhatsApp, dirección y horarios de ejemplo desde `/admin/tienda`.
 
@@ -35,7 +35,52 @@ Otros scripts: `npm run build` (build del frontend), `npm run lint` (ESLint fron
 | `SESSION_SECRET` | Secreto HMAC para firmar la cookie de sesión del panel |
 | `SESSION_HORAS` | Duración de la sesión |
 | `ADMIN_NOMBRE`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Primer administrador creado por el seed |
-| `VITE_API_URL` | URL de la API usada por el frontend (Vite lee el `.env` de la raíz, `envDir: '..'`) |
+| `VITE_API_URL` | URL de la API usada por el frontend (Vite lee el `.env` de la raíz, `envDir: '..'`). **Vacío (recomendado)** = el frontend usa rutas relativas (`''`) y confía en el proxy inverso o en `server.proxy` de Vite en desarrollo. Solo se define con una URL absoluta (p. ej. `https://api.motoplanet.com.co`) si el frontend y el backend se sirven desde **dominios distintos** |
+| `NODE_ENV` | `development` por defecto; en `production` el backend exige `CORS_ORIGIN` y `SESSION_SECRET` definidos (falla rápido si faltan) y endurece la cookie de sesión (`secure`) |
+
+`CORS_ORIGIN` acepta una **lista separada por comas** de orígenes permitidos (por ejemplo `https://shop.motoplanet.com.co,https://admin.motoplanet.com.co`); cada uno se valida de forma exacta contra el encabezado `Origin`.
+
+## Producción
+
+`npm run prod` ejecuta, en secuencia:
+
+1. `npm --prefix frontend run build` → genera los estáticos en `frontend/dist`.
+2. `npm --prefix backend run start:prod` → arranca la API con `NODE_ENV=production` (queda en foreground).
+
+**Importante:** este comando **no reemplaza un proxy inverso ni un servidor web**. Node solo sirve la API (`/api/*`, `/uploads/*`); no hay ningún servidor estático integrado que publique `frontend/dist`. En el servidor de producción es necesario configurar Nginx (u otro proxy/servidor web) para:
+
+- Servir los archivos estáticos de `frontend/dist` en `/`.
+- Enrutar `/api/*` y `/uploads/*` hacia `http://127.0.0.1:<PORT del backend>` (`proxy_pass`).
+- Atender el dominio `https://shop.motoplanet.com.co` (TLS, cabeceras, etc.).
+
+Ejemplo de referencia (no se ejecuta solo, ver `deploy/nginx.conf.example`):
+
+```nginx
+# Ejemplo ilustrativo — adaptar rutas, dominio y puerto reales antes de usar.
+server {
+    listen 443 ssl;
+    server_name shop.motoplanet.com.co;
+
+    root /var/www/motoplanet/frontend/dist;
+    index index.html;
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:3001;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+
+    location /uploads/ {
+        proxy_pass http://127.0.0.1:3001;
+    }
+
+    location / {
+        try_files $uri /index.html;
+    }
+}
+```
+
+**Windows:** el script `start:prod` del backend usa la sintaxis `NODE_ENV=production node src/server.js`, que **no funciona en `cmd.exe`**. En Windows usa PowerShell (`$env:NODE_ENV='production'; node src/server.js`) o ejecuta el proyecto desde WSL/bash.
 
 ## Arquitectura
 
@@ -54,8 +99,8 @@ flowchart LR
 
 ```
 config/entorno.js        Lectura y validación de variables de entorno
-infra/db/                conexion.js (helpers promisificados), migrar.js, seed.js,
-                         datos-semilla.js, migraciones/00X_*.sql
+infra/db/                conexion.js (helpers promisificados), iniciar.js (aplica esquema.sql),
+                         seed.js, datos-semilla.js, esquema.sql
 shared/                  errores (ErrorApi), middleware (404 y manejador JSON),
                          validacion, precios (precio efectivo), tallas
 modules/
@@ -72,7 +117,7 @@ app.js                   Composición de Express; server.js arranca el servidor
 
 Flujo de una petición: `app.js` (CORS con credenciales, JSON ≤100 kB, cookies) → router del módulo → servicio → repositorio con **SQL parametrizado** → respuesta `{ datos }`. Cualquier `ErrorApi` termina en el manejador central con formato `{ "error": "mensaje", "codigo": "CODIGO" }`.
 
-**Modelo de datos** (migraciones `001_inicial.sql`, `002_marcas_tallas.sql`, `003_producto_variantes.sql`): `categorias`, `marcas`, `productos`, `producto_imagenes`, `producto_variantes` (una fila por talla, con `precio` y `disponible` opcionales que, si son `NULL`, toman el valor del producto; un producto sin variantes no maneja talla; la 003 migra y elimina la antigua `producto_tallas`), `promociones`, `producto_promocion` (N:M), `eventos`, `tienda` (una sola fila con WhatsApp, dirección, horarios y contacto), `roles`, `usuarios_admin`. Los precios se guardan como enteros en COP.
+**Modelo de datos** (ver `infra/db/esquema.sql`): `categorias`, `marcas`, `productos`, `producto_imagenes`, `producto_variantes` (una fila por talla, con `precio` y `disponible` opcionales que, si son `NULL`, toman el valor del producto; un producto sin variantes no maneja talla), `promociones`, `producto_promocion` (N:M), `eventos`, `tienda` (una sola fila con WhatsApp, dirección, horarios y contacto), `roles`, `usuarios_admin`. Los precios se guardan como enteros en COP.
 
 **Precio efectivo**: si un producto tiene promociones vigentes se calcula el menor precio entre ellas (`porcentaje` o `precio fijo`), ver `shared/precios.js`. Los filtros `precioMin`/`precioMax` y el orden por precio usan este valor. `Descuentos` = productos con promoción vigente (no es categoría).
 
@@ -144,13 +189,12 @@ Panel web en `/admin` (login en `/admin/login`); las páginas se cargan en difer
 
 ## Reglas de negocio
 
-- Prohibido checkout, pasarelas de pago o cuentas de cliente; la conversión es solo por WhatsApp.
 - Un único módulo de catálogo para todas las secciones; no se crean módulos por categoría.
 - Datos de contacto solo en la tabla `tienda`; secretos solo en `.env`.
 
 ## Calidad
 
-- Pruebas backend en `backend/test` (`npm test`): precio efectivo, migración a variantes, contrato de variantes y filtros.
+- Pruebas backend en `backend/test` (`npm test`): precio efectivo, variantes, contrato de variantes y filtros.
 - Pruebas frontend en `frontend/test` (`npm test`, `node --test`): agrupación, totales, rehidratación y mensaje consolidado de la lista de consulta.
 - Lint del frontend con ESLint.
 - Estándares, instrucciones y agentes de Copilot (`orquestador` → `arquitecto` → `dba` → `back` → `front` → `qa`) en `.github/`.

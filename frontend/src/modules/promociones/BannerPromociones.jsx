@@ -29,7 +29,9 @@ export default function BannerPromociones({ limite = 3, estado, excluir = [], co
                 {p.descripcion && <Typography color="text.secondary">{p.descripcion}</Typography>}
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>Vigente hasta {formatearFecha(p.fechaFin)}</Typography>
               </Box>
-              <Stack sx={{ mt: 'auto' }}><BotonWhatsApp mensaje={mensajePromocion(p)} texto="Consultar" fullWidth /></Stack>
+              <Stack sx={{ mt: 'auto' }}>
+                <BotonWhatsApp armarMensaje={(nombre) => mensajePromocion(p, nombre)} texto="Consultar" fullWidth origen="promocion" />
+              </Stack>
             </Paper>
           </Grid>
         ))}

@@ -6,6 +6,7 @@ const {
 } = require('../../shared/validacion');
 const { Router } = require('express');
 const { noEncontrado, ErrorApi } = require('../../shared/errores');
+const { recibirImagen, borrarArchivo } = require('./imagenes.rutas');
 
 const categorias = crearCrud({
   tabla: 'categorias',
@@ -94,53 +95,200 @@ subcategorias.use(subcategoriasCrud);
 
 const marcas = crearCrud({
   tabla: 'marcas',
-  columnas: ['nombre', 'slug', 'activa'],
+  columnas: ['nombre', 'slug', 'activa', 'logo_ruta', 'descripcion', 'tipos'],
   orden: 'nombre',
   normalizar: (b, actual) => {
     const nombre = textoRequerido(b.nombre ?? actual?.nombre, 'nombre', 80);
+    const tipos = textoRequerido(b.tipos ?? actual?.tipos ?? 'producto', 'tipos', 50);
+    if (!tipos.split(',').every((t) => ['producto', 'moto', 'casco'].includes(t.trim()))) {
+      throw validacion('tipos solo admite producto, moto o casco (separados por coma)');
+    }
     return {
       nombre,
       slug: slugificar(b.slug || nombre) || (() => { throw validacion('El slug no es válido'); })(),
       activa: bandera(b.activa, actual?.activa ?? 1),
+      logo_ruta: textoOpcional(b.logo_ruta ?? actual?.logo_ruta, 'logo_ruta', 300),
+      descripcion: textoOpcional(b.descripcion ?? actual?.descripcion, 'descripcion', 2000),
+      tipos,
     };
   },
 });
 
-// Valida variantes (máx. 20, talla 1–10 caracteres, sin duplicados). Acepta `variantes: [{talla, precio?, disponible?}]`
-// o, por compatibilidad, `tallas: string[]`. undefined si no viene ninguno.
-const validarVariantes = (cuerpo) => {
-  const crudo = cuerpo.variantes !== undefined ? cuerpo.variantes
-    : cuerpo.tallas !== undefined ? (Array.isArray(cuerpo.tallas) ? cuerpo.tallas.map((talla) => ({ talla })) : cuerpo.tallas)
-      : undefined;
-  if (crudo === undefined) return undefined;
-  const soloTallas = cuerpo.variantes === undefined;
-  if (!Array.isArray(crudo) || crudo.length > 20) throw validacion('variantes debe ser una lista de máximo 20 elementos');
-  const limpias = crudo.map((v) => {
+// Subida del logo de una marca: valida y guarda el archivo, actualiza logo_ruta
+// y borra el logo anterior del disco para no dejar archivos huérfanos.
+const marcasAdmin = Router();
+marcasAdmin.post('/:id/logo', async (req, res, next) => {
+  let archivo;
+  try {
+    archivo = await recibirImagen(req, res);
+  } catch (e) { return next(e); }
+  try {
+    const id = idValido(req.params.id);
+    const marca = await obtener('SELECT id, logo_ruta FROM marcas WHERE id = ?', [id]);
+    if (!marca) throw noEncontrado('La marca no existe', 'MARCA_NO_ENCONTRADA');
+    const logo_ruta = `/uploads/${archivo.filename}`;
+    await ejecutar('UPDATE marcas SET logo_ruta = ? WHERE id = ?', [logo_ruta, id]);
+    if (marca.logo_ruta) await borrarArchivo(marca.logo_ruta);
+    res.status(201).json({ datos: { logo_ruta } });
+  } catch (e) {
+    await borrarArchivo(archivo.filename);
+    next(e);
+  }
+});
+marcasAdmin.use(marcas);
+
+// CRUD simple de colores (catálogo reutilizable, ver 008_colores.sql)
+const colores = crearCrud({
+  tabla: 'colores',
+  columnas: ['nombre', 'slug', 'hex_referencia'],
+  orden: 'nombre',
+  normalizar: (b, actual) => {
+    const nombre = textoRequerido(b.nombre ?? actual?.nombre, 'nombre', 50);
+    return {
+      nombre,
+      slug: slugificar(b.slug || nombre) || (() => { throw validacion('El slug no es válido'); })(),
+      hex_referencia: textoOpcional(b.hex_referencia ?? actual?.hex_referencia, 'hex_referencia', 10),
+    };
+  },
+});
+
+const validarModelosMoto = async (marcaId) => {
+  const m = await obtener('SELECT tipos FROM marcas WHERE id = ?', [marcaId]);
+  if (!m || !m.tipos.split(',').map((t) => t.trim()).includes('moto')) throw validacion('La marca no está clasificada como "moto"');
+};
+const validarModelosCasco = async (marcaId) => {
+  const m = await obtener('SELECT tipos FROM marcas WHERE id = ?', [marcaId]);
+  if (!m || !m.tipos.split(',').map((t) => t.trim()).includes('casco')) throw validacion('La marca no está clasificada como "casco"');
+};
+
+const motosModelos = crearCrud({
+  tabla: 'modelos_moto',
+  columnas: ['marca_id', 'nombre', 'slug', 'anio_inicio', 'anio_fin', 'activo'],
+  orden: 'marca_id, nombre',
+  normalizar: async (b, actual) => {
+    const marcaId = b.marca_id ?? actual?.marca_id;
+    await validarModelosMoto(marcaId);
+    const nombre = textoRequerido(b.nombre ?? actual?.nombre, 'nombre', 80);
+    return {
+      marca_id: marcaId,
+      nombre,
+      slug: slugificar(b.slug || nombre) || (() => { throw validacion('El slug no es válido'); })(),
+      anio_inicio: enteroOpcional(b.anio_inicio, 'anio_inicio') ?? actual?.anio_inicio ?? null,
+      anio_fin: enteroOpcional(b.anio_fin, 'anio_fin') ?? actual?.anio_fin ?? null,
+      activo: bandera(b.activo, actual?.activo ?? 1),
+    };
+  },
+});
+
+const cascosModelos = crearCrud({
+  tabla: 'modelos_casco',
+  columnas: ['marca_id', 'nombre', 'slug', 'activo'],
+  orden: 'marca_id, nombre',
+  normalizar: async (b, actual) => {
+    const marcaId = b.marca_id ?? actual?.marca_id;
+    await validarModelosCasco(marcaId);
+    const nombre = textoRequerido(b.nombre ?? actual?.nombre, 'nombre', 80);
+    return {
+      marca_id: marcaId,
+      nombre,
+      slug: slugificar(b.slug || nombre) || (() => { throw validacion('El slug no es válido'); })(),
+      activo: bandera(b.activo, actual?.activo ?? 1),
+    };
+  },
+});
+
+// Nuevo contrato de colores/variantes: `colores: [{id?, colorId, referencia?, orden?, activo?, variantes: [{id?, talla, precio?, orden?}]}]`.
+// Compatibilidad retro: si el cuerpo no trae `colores` pero sí `variantes`/`tallas` planos (formato viejo),
+// se crean/actualizan bajo el color implícito "Único" (resuelto/creado automáticamente).
+// `disponible` ya no se acepta aquí: la disponibilidad se deriva 100% del inventario (módulo Inventario).
+const validarVariantesPlanas = (lista, soloTallas) => {
+  if (!Array.isArray(lista) || lista.length > 20) throw validacion('variantes debe ser una lista de máximo 20 elementos');
+  const limpias = lista.map((v) => {
     const talla = typeof v?.talla === 'string' ? v.talla.trim() : '';
     if (!talla || talla.length > 10) throw validacion('Cada talla debe tener entre 1 y 10 caracteres');
-    const disponible = v.disponible === undefined || v.disponible === null ? null : bandera(v.disponible);
-    return { talla: /^[a-z]+$/i.test(talla) ? talla.toUpperCase() : talla, precio: enteroOpcional(v.precio, 'precio de variante'), disponible, soloTallas };
+    return {
+      id: v.id, talla: /^[a-z]+$/i.test(talla) ? talla.toUpperCase() : talla,
+      precio: soloTallas ? null : enteroOpcional(v.precio, 'precio de variante'), soloTallas,
+    };
   });
   if (new Set(limpias.map((v) => v.talla)).size !== limpias.length) throw validacion('Las tallas no pueden repetirse');
   return limpias;
 };
 
-// UPSERT por talla: conserva el id de las variantes existentes (las listas de consulta guardadas lo usan)
-const guardarVariantes = async (productoId, cuerpo) => {
-  const variantes = validarVariantes(cuerpo);
-  if (variantes === undefined) return;
+const validarColores = (cuerpo) => {
+  if (cuerpo.colores !== undefined) {
+    if (!Array.isArray(cuerpo.colores) || cuerpo.colores.length > 10) throw validacion('colores debe ser una lista de máximo 10 elementos');
+    const limpios = cuerpo.colores.map((c) => {
+      const colorId = Number(c.colorId);
+      if (!Number.isInteger(colorId) || colorId < 1) throw validacion('colorId inválido');
+      return {
+        id: c.id, colorId,
+        referencia: textoOpcional(c.referencia, 'referencia', 60),
+        orden: Number.isInteger(c.orden) ? c.orden : 0,
+        activo: c.activo === undefined ? 1 : bandera(c.activo),
+        variantes: validarVariantesPlanas(c.variantes || [], false),
+      };
+    });
+    if (new Set(limpios.map((c) => c.colorId)).size !== limpios.length) throw validacion('No se puede repetir un color en el mismo producto');
+    return limpios;
+  }
+  // Formato viejo: variantes/tallas planos bajo color "Único"
+  const crudo = cuerpo.variantes !== undefined ? cuerpo.variantes
+    : cuerpo.tallas !== undefined ? (Array.isArray(cuerpo.tallas) ? cuerpo.tallas.map((talla) => ({ talla })) : cuerpo.tallas)
+      : undefined;
+  if (crudo === undefined) return undefined;
+  const soloTallas = cuerpo.variantes === undefined;
+  return [{ colorId: null, esUnico: true, referencia: undefined, orden: 0, activo: 1, variantes: validarVariantesPlanas(crudo, soloTallas) }];
+};
+
+// Transacción: upsert de producto_colores por (producto_id, color_id) y producto_variantes por
+// (producto_color_id, talla); elimina colores/variantes que ya no vengan en la lista.
+// Si un color a eliminar tiene imágenes propias (producto_color_id en producto_imagenes), esas
+// imágenes se conservan como generales (producto_color_id = NULL) en vez de bloquear el borrado:
+// es la opción menos disruptiva para el catálogo público (no deja fotos huérfanas inaccesibles).
+const guardarColores = async (productoId, cuerpo) => {
+  const colores = validarColores(cuerpo);
+  if (colores === undefined) return;
   await ejecutar('BEGIN');
   try {
-    const tallas = variantes.map((v) => v.talla);
-    await ejecutar(
-      `DELETE FROM producto_variantes WHERE producto_id = ?${tallas.length ? ` AND talla NOT IN (${tallas.map(() => '?').join(',')})` : ''}`,
-      [productoId, ...tallas]);
-    for (const [i, v] of variantes.entries()) {
+    const idsColorConservados = [];
+    for (const [i, col] of colores.entries()) {
+      const colorId = col.esUnico ? (await obtener("SELECT id FROM colores WHERE slug = 'unico'")).id : col.colorId;
+      const existente = await obtener('SELECT id, referencia FROM producto_colores WHERE producto_id = ? AND color_id = ?', [productoId, colorId]);
+      let productoColorId;
+      if (existente) {
+        productoColorId = existente.id;
+        await ejecutar(
+          'UPDATE producto_colores SET referencia = ?, orden = ?, activo = ? WHERE id = ?',
+          [col.referencia !== undefined ? col.referencia : existente.referencia, col.orden ?? i, col.activo, productoColorId]);
+      } else {
+        const r = await ejecutar(
+          'INSERT INTO producto_colores (producto_id, color_id, referencia, orden, activo) VALUES (?, ?, ?, ?, ?)',
+          [productoId, colorId, col.referencia ?? null, col.orden ?? i, col.activo]);
+        productoColorId = r.id;
+      }
+      idsColorConservados.push(productoColorId);
+
+      const tallas = col.variantes.map((v) => v.talla);
       await ejecutar(
-        `INSERT INTO producto_variantes (producto_id, talla, precio, disponible, orden) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(producto_id, talla) DO UPDATE SET orden = excluded.orden, activa = 1${v.soloTallas ? '' : `,
-           precio = excluded.precio, disponible = excluded.disponible`}`,
-        [productoId, v.talla, v.precio, v.disponible, i]);
+        `DELETE FROM producto_variantes WHERE producto_color_id = ?${tallas.length ? ` AND talla NOT IN (${tallas.map(() => '?').join(',')})` : ''}`,
+        [productoColorId, ...tallas]);
+      for (const [j, v] of col.variantes.entries()) {
+        await ejecutar(
+          `INSERT INTO producto_variantes (producto_color_id, talla, precio, orden) VALUES (?, ?, ?, ?)
+           ON CONFLICT(producto_color_id, talla) DO UPDATE SET orden = excluded.orden, activa = 1${v.soloTallas ? '' : `,
+             precio = excluded.precio`}`,
+          [productoColorId, v.talla, v.precio, j]);
+      }
+    }
+    // Colores que ya no vienen en la lista: se eliminan, pero sus imágenes propias se conservan
+    // como generales en vez de perderse (ON DELETE CASCADE de producto_imagenes.producto_color_id
+    // se evita reasignando antes de borrar).
+    const colorIdsExistentes = (await listar('SELECT id FROM producto_colores WHERE producto_id = ?', [productoId])).map((f) => f.id);
+    const aEliminar = colorIdsExistentes.filter((id) => !idsColorConservados.includes(id));
+    for (const id of aEliminar) {
+      await ejecutar('UPDATE producto_imagenes SET producto_color_id = NULL WHERE producto_color_id = ?', [id]);
+      await ejecutar('DELETE FROM producto_colores WHERE id = ?', [id]);
     }
     await ejecutar('COMMIT');
   } catch (e) {
@@ -149,31 +297,106 @@ const guardarVariantes = async (productoId, cuerpo) => {
   }
 };
 
+// Sincroniza compatibilidad moto/casco del producto si vienen `modelosMoto`/`modelosCasco` (listas de ids).
+const guardarCompatibilidad = async (productoId, cuerpo) => {
+  if (Array.isArray(cuerpo.modelosMoto)) {
+    const ids = [...new Set(cuerpo.modelosMoto.map(Number))];
+    if (ids.some((i) => !Number.isInteger(i) || i < 1)) throw validacion('modelosMoto debe ser una lista de ids');
+    await ejecutar('DELETE FROM producto_compatibilidad_moto WHERE producto_id = ?', [productoId]);
+    for (const id of ids) await ejecutar('INSERT OR IGNORE INTO producto_compatibilidad_moto (producto_id, modelo_moto_id) VALUES (?, ?)', [productoId, id]);
+  }
+  if (Array.isArray(cuerpo.modelosCasco)) {
+    const ids = [...new Set(cuerpo.modelosCasco.map(Number))];
+    if (ids.some((i) => !Number.isInteger(i) || i < 1)) throw validacion('modelosCasco debe ser una lista de ids');
+    await ejecutar('DELETE FROM producto_compatibilidad_casco WHERE producto_id = ?', [productoId]);
+    for (const id of ids) await ejecutar('INSERT OR IGNORE INTO producto_compatibilidad_casco (producto_id, modelo_casco_id) VALUES (?, ?)', [productoId, id]);
+  }
+};
+
+const despuesDeGuardarProducto = async (productoId, cuerpo) => {
+  await guardarColores(productoId, cuerpo);
+  await guardarCompatibilidad(productoId, cuerpo);
+};
+
 const SELECT_PRODUCTO = `SELECT p.*, (SELECT m.nombre FROM marcas m WHERE m.id = p.marca_id) AS marca FROM productos p`;
+// Existencias por producto (mismo criterio que catalogo.repositorio: suma de inventario en los 3 niveles
+// posibles — producto directo, color sin tallas, o variante color+talla).
+const existenciasDeProductos = async (ids) => {
+  if (!ids.length) return [];
+  const placeholders = ids.map(() => '?').join(',');
+  return listar(
+    `SELECT p.id,
+            COALESCE((SELECT SUM(i.cantidad) FROM inventario i WHERE i.producto_id = p.id), 0) +
+            COALESCE((SELECT SUM(i.cantidad) FROM inventario i JOIN producto_colores pc ON pc.id = i.producto_color_id WHERE pc.producto_id = p.id), 0) +
+            COALESCE((SELECT SUM(i.cantidad) FROM inventario i JOIN producto_variantes v ON v.id = i.producto_variante_id
+                      JOIN producto_colores pc ON pc.id = v.producto_color_id WHERE pc.producto_id = p.id), 0) AS existencias
+     FROM productos p WHERE p.id IN (${placeholders})`, ids);
+};
+// Existencias por variante: solo su propio inventario por sede (no el del producto ni el de otras variantes)
+const existenciasDeVariantes = async (ids) => {
+  if (!ids.length) return [];
+  return listar(
+    `SELECT v.id, COALESCE((SELECT SUM(i.cantidad) FROM inventario i WHERE i.producto_variante_id = v.id), 0) AS existencias
+     FROM producto_variantes v WHERE v.id IN (${ids.map(() => '?').join(',')})`, ids);
+};
 const conTallas = async (filas) => {
   const ids = filas.map((f) => f.id);
-  const variantes = ids.length
-    ? await listar(`SELECT id, producto_id, talla, precio, disponible, orden FROM producto_variantes
-                    WHERE producto_id IN (${ids.map(() => '?').join(',')}) ORDER BY orden, id`, ids)
+  const colores = ids.length
+    ? await listar(`SELECT pc.id, pc.producto_id, pc.color_id, pc.referencia, pc.orden, pc.activo,
+                           co.nombre AS color_nombre, co.slug AS color_slug
+                    FROM producto_colores pc JOIN colores co ON co.id = pc.color_id
+                    WHERE pc.producto_id IN (${ids.map(() => '?').join(',')}) ORDER BY pc.orden, pc.id`, ids)
     : [];
+  const variantes = colores.length
+    ? await listar(`SELECT id, producto_color_id, talla, precio, orden FROM producto_variantes
+                    WHERE producto_color_id IN (${colores.map(() => '?').join(',')}) ORDER BY orden, id`, colores.map((c) => c.id))
+    : [];
+  const [modelosMoto, modelosCasco, existenciasProductos, existenciasVariantes] = await Promise.all([
+    ids.length
+      ? listar(`SELECT producto_id, modelo_moto_id FROM producto_compatibilidad_moto WHERE producto_id IN (${ids.map(() => '?').join(',')})`, ids)
+      : [],
+    ids.length
+      ? listar(`SELECT producto_id, modelo_casco_id FROM producto_compatibilidad_casco WHERE producto_id IN (${ids.map(() => '?').join(',')})`, ids)
+      : [],
+    existenciasDeProductos(ids),
+    existenciasDeVariantes(variantes.map((v) => v.id)),
+  ]);
   return filas.map((f) => {
-    const propias = variantes.filter((v) => v.producto_id === f.id)
-      .map(({ id, talla, precio, disponible }) => ({ id, talla, precio, disponible }));
-    return { ...f, tallas: propias.map((v) => v.talla), variantes: propias };
+    const existenciasProducto = existenciasProductos.find((e) => e.id === f.id)?.existencias ?? 0;
+    const coloresProducto = colores.filter((c) => c.producto_id === f.id).map((c) => ({
+      id: c.id, colorId: c.color_id, nombre: c.color_nombre, slug: c.color_slug,
+      referencia: c.referencia, orden: c.orden, activo: Boolean(c.activo),
+      variantes: variantes.filter((v) => v.producto_color_id === c.id)
+        .map(({ id, talla, precio }) => ({
+          id, talla, precio, existencias: existenciasVariantes.find((e) => e.id === id)?.existencias ?? 0,
+        })),
+    }));
+    const todasVariantes = coloresProducto.flatMap((c) => c.variantes);
+    return {
+      ...f,
+      // `disponible` ya no es una columna editable: se deriva de las existencias reales del inventario
+      disponible: existenciasProducto > 0 ? 1 : 0,
+      existencias: existenciasProducto,
+      colores: coloresProducto,
+      tallas: [...new Set(todasVariantes.map((v) => v.talla))],
+      variantes: todasVariantes,
+      modelosMoto: modelosMoto.filter((m) => m.producto_id === f.id).map((m) => m.modelo_moto_id),
+      modelosCasco: modelosCasco.filter((m) => m.producto_id === f.id).map((m) => m.modelo_casco_id),
+    };
   });
 };
 
 const productosCrud = crearCrud({
   tabla: 'productos',
-  columnas: ['categoria_id', 'subcategoria_id', 'marca_id', 'nombre', 'slug', 'referencia', 'descripcion', 'precio', 'disponible', 'destacado', 'activo'],
+  columnas: ['categoria_id', 'subcategoria_id', 'marca_id', 'nombre', 'slug', 'referencia', 'descripcion', 'precio', 'destacado', 'activo', 'guia_tallas_id'],
   orden: 'nombre',
-  despuesDeGuardar: guardarVariantes,
+  despuesDeGuardar: despuesDeGuardarProducto,
   enriquecer: async (fila) => {
     const enriquecida = await obtener(`${SELECT_PRODUCTO} WHERE p.id = ?`, [fila.id]);
     return (await conTallas([enriquecida]))[0];
   },
   normalizar: async (b, actual) => {
-    validarVariantes(b);
+    validarColores(b);
     const marcaId = b.marca_id === undefined ? (actual?.marca_id ?? null) : b.marca_id;
     if (marcaId !== null && (!Number.isInteger(marcaId) || !(await obtener('SELECT id FROM marcas WHERE id = ?', [marcaId])))) {
       throw validacion('La marca no existe');
@@ -190,7 +413,10 @@ const productosCrud = crearCrud({
         throw new ErrorApi(422, 'SUBCATEGORIA_INVALIDA', 'La subcategoría no pertenece a la categoría del producto');
       }
     }
-    const disponible = b.disponible === undefined ? (actual?.disponible ?? null) : b.disponible === null ? null : bandera(b.disponible);
+    const guiaTallasId = b.guia_tallas_id === undefined ? (actual?.guia_tallas_id ?? null) : (b.guia_tallas_id === null || b.guia_tallas_id === '' ? null : b.guia_tallas_id);
+    if (guiaTallasId !== null && !(await obtener('SELECT id FROM guias_tallas WHERE id = ?', [guiaTallasId]))) {
+      throw validacion('La guía de tallas no existe');
+    }
     return {
       categoria_id: categoriaId,
       subcategoria_id: subcategoriaId,
@@ -200,9 +426,9 @@ const productosCrud = crearCrud({
       referencia: textoOpcional(b.referencia ?? actual?.referencia, 'referencia', 60),
       descripcion: textoOpcional(b.descripcion ?? actual?.descripcion, 'descripcion'),
       precio: b.precio === undefined ? (actual?.precio ?? null) : enteroOpcional(b.precio, 'precio'),
-      disponible,
       destacado: bandera(b.destacado, actual?.destacado ?? 0),
       activo: bandera(b.activo, actual?.activo ?? 1),
+      guia_tallas_id: guiaTallasId,
     };
   },
 });
@@ -376,4 +602,9 @@ usuarios.delete('/:id', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-module.exports = { categorias: categoriasAdmin, subcategorias, marcas, productos, promociones, eventos, sedes, tienda, usuarios };
+module.exports = {
+  categorias: categoriasAdmin, subcategorias, marcas: marcasAdmin, colores, productos, promociones, eventos, sedes, tienda, usuarios,
+  motosModelos, cascosModelos,
+  // Funciones puras exportadas solo para pruebas unitarias (no se usan fuera de este módulo en producción)
+  validarColores, validarVariantesPlanas,
+};

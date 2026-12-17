@@ -11,4 +11,12 @@ router.get('/', async (req, res, next) => {
   }
 });
 
+router.get('/:slug', async (req, res, next) => {
+  try {
+    res.json(await servicio.marcaDetalle(req.params.slug, req.query));
+  } catch (e) {
+    next(e);
+  }
+});
+
 module.exports = router;

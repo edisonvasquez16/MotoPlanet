@@ -23,9 +23,9 @@ const CLAVE_MENU = 'mp_admin_menu_contraido'
 
 function MarcaLogo({ compacto }) {
   return (
-    <Box sx={{ p: 1.5, display: 'flex', justifyContent: 'center' }}>
-      <Box sx={{ bgcolor: 'background.paper', borderRadius: 2, p: 0.5, display: 'flex', width: compacto ? 48 : '100%', transition: 'width .2s' }}>
-        <Box component="img" src={logo} alt="MotoPlanet Popayán" sx={{ width: '100%', height: compacto ? 40 : 72, objectFit: 'contain' }} />
+    <Box sx={{ p: 1, display: 'flex', justifyContent: 'center' }}>
+      <Box sx={{ bgcolor: 'background.paper', borderRadius: 2, p: 0.5, display: 'flex', width: compacto ? 40 : '100%', transition: 'width .2s' }}>
+        <Box component="img" src={logo} alt="MotoPlanet Popayán" sx={{ width: '100%', height: compacto ? 34 : 56, objectFit: 'contain' }} />
       </Box>
     </Box>
   )
@@ -36,7 +36,7 @@ function ItemMenu({ a, icono: Icono, texto, compacto, exacto, onNavegar }) {
     <ListItemButton
       component={NavLink} to={a} end={exacto} onClick={onNavegar} aria-label={compacto ? texto : undefined}
       sx={{
-        mx: 1, mb: 0.5, borderRadius: 2, minHeight: 44, color: 'secondary.contrastText', transition: 'background-color .15s, color .15s',
+        mx: 1, mb: 0.5, borderRadius: 2, minHeight: { xs: 44, md: 38 }, color: 'secondary.contrastText', transition: 'background-color .15s, color .15s',
         justifyContent: compacto ? 'center' : 'flex-start',
         '&:hover': { bgcolor: 'secondary.light' },
         '&.active': { bgcolor: 'accent.main', color: 'accent.contrastText', '&:hover': { bgcolor: 'accent.dark' } },
@@ -111,7 +111,7 @@ export default function LayoutAdmin() {
         )}
         <Box sx={{ ml: { md: `${ancho}px` }, transition: 'margin-left .2s' }}>
           <AppBar position="sticky" color="inherit" elevation={0} sx={{ borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
-            <Toolbar sx={{ gap: 1 }}>
+            <Toolbar sx={{ gap: 1, minHeight: { xs: 48, sm: 52 }, height: { xs: 48, sm: 52 } }}>
               {!esEscritorio && <IconButton edge="start" aria-label="Abrir menú" onClick={() => setMovilAbierto(true)}><MenuIcon /></IconButton>}
               <Typography variant="subtitle1" component="span" sx={{ flexGrow: 1, fontWeight: 700 }}>{modulo?.texto ?? 'Inicio'}</Typography>
               <Typography variant="body2" sx={{ display: { xs: 'none', sm: 'block' } }}>{usuario.nombre}</Typography>
@@ -120,7 +120,7 @@ export default function LayoutAdmin() {
               <Tooltip title="Salir"><IconButton aria-label="Salir" onClick={cerrar}><LogoutIcon /></IconButton></Tooltip>
             </Toolbar>
           </AppBar>
-          <Box component="main" id="contenido" sx={{ p: { xs: 2, md: 3 }, maxWidth: 1200, mx: 'auto', animation: 'mp-entrada .2s ease-out' }} key={pathname}>
+          <Box component="main" id="contenido" sx={{ p: { xs: 1.5, md: 2 }, maxWidth: 1200, mx: 'auto', animation: 'mp-entrada .2s ease-out' }} key={pathname}>
             <Outlet />
           </Box>
         </Box>
