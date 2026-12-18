@@ -33,6 +33,7 @@ const origenesCors = origenCorsCrudo
 module.exports = {
   puerto: Number(process.env.PORT) || 3001,
   rutaDb: path.resolve(raiz, process.env.DB_PATH || 'data/motoplanet.db'),
+  rutaBackups: path.resolve(raiz, process.env.DB_BACKUPS_PATH || 'data/backups'),
   carpetaUploads: path.resolve(raiz, process.env.UPLOADS_DIR || 'uploads'),
   origenCors: origenCorsCrudo,
   origenesCors,

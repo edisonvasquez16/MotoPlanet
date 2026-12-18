@@ -5,6 +5,12 @@ import { sesionActual, login as apiLogin, logout as apiLogout } from './servicio
 export function SesionProvider({ children }) {
   const [estado, setEstado] = useState({ usuario: null, cargando: true })
 
+  const recargarSesion = useCallback(() => (
+    sesionActual()
+      .then((r) => setEstado({ usuario: r.datos, cargando: false }))
+      .catch(() => setEstado({ usuario: null, cargando: false }))
+  ), [])
+
   useEffect(() => {
     const control = new AbortController()
     sesionActual(control.signal)
@@ -23,5 +29,5 @@ export function SesionProvider({ children }) {
     setEstado({ usuario: null, cargando: false })
   }, [])
 
-  return <Contexto.Provider value={{ ...estado, iniciar, cerrar }}>{children}</Contexto.Provider>
+  return <Contexto.Provider value={{ ...estado, iniciar, cerrar, recargarSesion }}>{children}</Contexto.Provider>
 }

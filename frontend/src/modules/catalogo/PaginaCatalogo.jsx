@@ -69,7 +69,7 @@ function Catalogo({ slug, subSlug, esBusqueda }) {
   // /buscar sin texto ni filtros ni orden explícito: invita a escribir y no consulta al backend
   const sinBusqueda = esBusqueda && !q && !hayFiltros && orden === 'nombre'
   const consultar = !!seccion || (esBusqueda && !sinBusqueda)
-  const claveFiltros = JSON.stringify([filtros.marca, filtros.talla, filtros.disponible, filtros.precioMin, filtros.precioMax, filtros.modeloMoto, filtros.modeloCasco])
+  const claveFiltros = JSON.stringify([filtros.marca, filtros.talla, filtros.disponible, filtros.precioMin, filtros.precioMax])
 
   const { datos, cargando, error, recargar } = useDatos(
     (signal) => (consultar
@@ -77,7 +77,6 @@ function Catalogo({ slug, subSlug, esBusqueda }) {
         ...contexto, q,
         marca: filtros.marca.join(','), talla: filtros.talla.join(','), disponible: filtros.disponible,
         precioMin: filtros.precioMin, precioMax: filtros.precioMax,
-        modeloMoto: filtros.modeloMoto || undefined, modeloCasco: filtros.modeloCasco || undefined,
         orden, pagina, limite: LIMITE,
       }, signal)
       : Promise.resolve(null)),
@@ -114,7 +113,6 @@ function Catalogo({ slug, subSlug, esBusqueda }) {
   const panel = (alCerrar) => (
     <PanelFiltros
       filtros={filtros} facetas={facetas} cambiar={cambiar} limpiar={limpiar} hayFiltros={hayFiltros} total={total} alCerrar={alCerrar}
-      mostrarCompatibilidad={!!seccion && ['accesorios', 'protecciones'].includes(seccion.slug)}
     />
   )
   const quitarBusqueda = () => { setTextoBusqueda(''); cambiar({ q: '' }) }

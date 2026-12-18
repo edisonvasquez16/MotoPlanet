@@ -13,8 +13,9 @@ import LogoutIcon from '@mui/icons-material/Logout'
 import StorefrontIcon from '@mui/icons-material/Storefront'
 import { useSesion } from './useSesion'
 import { Cargando } from '../../shared/Estados'
-import { modulosPorRol, agruparModulos, moduloPorRuta } from './metadatosModulos'
+import { modulosPorRol, agruparModulos } from './metadatosModulos'
 import { AvisoProvider } from './ui/AvisoAdmin'
+import SelectorSedeVendedor from './SelectorSedeVendedor'
 import logo from '../../assets/MotoPlanetLogo.jpeg'
 
 const ANCHO = 256
@@ -50,7 +51,7 @@ function ItemMenu({ a, icono: Icono, texto, compacto, exacto, onNavegar }) {
 }
 
 function Menu({ usuario, compacto, onNavegar, onAlternar, mostrarAlternar }) {
-  const grupos = agruparModulos(modulosPorRol(usuario.rol))
+  const grupos = agruparModulos(modulosPorRol(usuario.rol).filter((m) => !m.ocultarEnMenu))
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', bgcolor: 'secondary.main', color: 'secondary.contrastText' }}>
       <MarcaLogo compacto={compacto} />
@@ -92,10 +93,10 @@ export default function LayoutAdmin() {
 
   if (cargando) return <Cargando />
   if (!usuario) return <Navigate to="/admin/login" replace />
+  if (usuario.rol === 'vendedor' && !usuario.sedeActivaId) return <SelectorSedeVendedor />
 
   const alternar = () => setContraido((c) => { localStorage.setItem(CLAVE_MENU, c ? '0' : '1'); return !c })
   const ancho = contraido ? ANCHO_CONTRAIDO : ANCHO
-  const modulo = moduloPorRuta(pathname)
 
   return (
     <AvisoProvider>
@@ -113,14 +114,17 @@ export default function LayoutAdmin() {
           <AppBar position="sticky" color="inherit" elevation={0} sx={{ borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
             <Toolbar sx={{ gap: 1, minHeight: { xs: 48, sm: 52 }, height: { xs: 48, sm: 52 } }}>
               {!esEscritorio && <IconButton edge="start" aria-label="Abrir menú" onClick={() => setMovilAbierto(true)}><MenuIcon /></IconButton>}
-              <Typography variant="subtitle1" component="span" sx={{ flexGrow: 1, fontWeight: 700 }}>{modulo?.texto ?? 'Inicio'}</Typography>
+              <Box sx={{ flexGrow: 1 }} />
               <Typography variant="body2" sx={{ display: { xs: 'none', sm: 'block' } }}>{usuario.nombre}</Typography>
               <Chip size="small" label={usuario.rol} color="primary" variant="outlined" sx={{ display: { xs: 'none', sm: 'inline-flex' } }} />
+              {usuario.sedeActivaNombre && (
+                <Chip size="small" label={`Sede: ${usuario.sedeActivaNombre}`} color="accent" sx={{ display: { xs: 'none', sm: 'inline-flex' } }} />
+              )}
               <Button color="inherit" href="/" startIcon={<StorefrontIcon />} sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>Tienda</Button>
               <Tooltip title="Salir"><IconButton aria-label="Salir" onClick={cerrar}><LogoutIcon /></IconButton></Tooltip>
             </Toolbar>
           </AppBar>
-          <Box component="main" id="contenido" sx={{ p: { xs: 1.5, md: 2 }, maxWidth: 1200, mx: 'auto', animation: 'mp-entrada .2s ease-out' }} key={pathname}>
+          <Box component="main" id="contenido" sx={{ p: { xs: 1.5, md: 2 }, animation: 'mp-entrada .2s ease-out' }} key={pathname}>
             <Outlet />
           </Box>
         </Box>

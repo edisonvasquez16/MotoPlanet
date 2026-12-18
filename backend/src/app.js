@@ -35,8 +35,6 @@ app.use('/api/categorias', require('./modules/categorias/categorias.rutas'));
 app.use('/api/marcas', require('./modules/marcas/marcas.rutas'));
 app.use('/api/productos', require('./modules/catalogo/catalogo.rutas'));
 app.use('/api/colores', require('./modules/colores/colores.rutas'));
-app.use('/api/motos-modelos', require('./modules/motos-modelos/motos-modelos.rutas'));
-app.use('/api/cascos-modelos', require('./modules/cascos-modelos/cascos-modelos.rutas'));
 app.use('/api/contactos', require('./modules/contactos/contactos.publico.rutas'));
 app.use('/api/promociones', require('./modules/promociones/promociones.rutas'));
 app.use('/api/eventos', require('./modules/eventos/eventos.rutas'));

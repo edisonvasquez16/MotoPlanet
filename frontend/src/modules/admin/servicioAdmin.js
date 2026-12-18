@@ -14,6 +14,10 @@ export const guardarTienda = (cuerpo) => solicitar('/admin/tienda', { metodo: 'P
 
 export const obtenerProducto = (id, signal) => solicitar(`/admin/productos/${id}`, { signal })
 
+// Productos con stock real en una sede (para el POS de "Nueva venta"): para vendedor el backend
+// ignora sedeId y usa su sede activa; para administrador es obligatorio enviarlo.
+export const productosDisponiblesVenta = (sedeId, signal) => solicitar(`/admin/productos/disponibles-venta${sedeId ? `?sedeId=${sedeId}` : ''}`, { signal })
+
 export const listarImagenes = (productoId, signal) => solicitar(`/admin/productos/${productoId}/imagenes`, { signal })
 export const subirImagen = (productoId, archivo, textoAlt) => {
   const f = new FormData()
@@ -64,5 +68,80 @@ export const obtenerContacto = (id, signal) => solicitar(`/admin/contactos/${id}
 export const cambiarEstadoContacto = (id, estado, comentario) => solicitar(`/admin/contactos/${id}/estado`, { metodo: 'PATCH', cuerpo: { estado, comentario } })
 
 // Ventas: registro administrativo RETROACTIVO de una venta ya acordada (nunca checkout en línea)
-export const listarVentas = (signal) => solicitar('/admin/ventas', { signal })
+export const listarVentas = (params = {}, signal) => {
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''))
+  const s = q.toString()
+  return solicitar(`/admin/ventas${s ? `?${s}` : ''}`, { signal })
+}
 export const confirmarVenta = (cuerpo) => solicitar('/admin/ventas', { metodo: 'POST', cuerpo })
+export const crearVenta = (cuerpo) => solicitar('/admin/ventas', { metodo: 'POST', cuerpo })
+export const obtenerVenta = (id, signal) => solicitar(`/admin/ventas/${id}`, { signal })
+export const anularVenta = (id, motivo) => solicitar(`/admin/ventas/${id}/anular`, { metodo: 'POST', cuerpo: { motivo } })
+export const devolverItemsVenta = (id, cuerpo) => solicitar(`/admin/ventas/${id}/devoluciones`, { metodo: 'POST', cuerpo })
+export const obtenerComprobanteVenta = (id, signal) => solicitar(`/admin/ventas/${id}/comprobante`, { signal })
+
+// Sesión / sede activa (para administrador y vendedor)
+export const sedesDisponiblesSesion = (signal) => solicitar('/admin/sesion/sedes-disponibles', { signal })
+export const elegirSedeSesion = (sedeId) => solicitar('/admin/sesion/sede', { metodo: 'POST', cuerpo: { sedeId } })
+
+// Medios de pago (lectura admin+vendedor, escritura solo administrador)
+export const listarMediosPago = (signal) => solicitar('/admin/medios-pago', { signal })
+export const crearMedioPago = (cuerpo) => solicitar('/admin/medios-pago', { metodo: 'POST', cuerpo })
+export const actualizarMedioPago = (id, cuerpo) => solicitar(`/admin/medios-pago/${id}`, { metodo: 'PUT', cuerpo })
+export const eliminarMedioPago = (id) => solicitar(`/admin/medios-pago/${id}`, { metodo: 'DELETE' })
+
+// Usuarios activos con rol administrador o vendedor (para asignar quién atendió una venta)
+export const usuariosActivosVenta = (signal) => solicitar('/admin/usuarios/activos-venta', { signal })
+
+// Sedes asignadas a un usuario vendedor
+export const obtenerSedesUsuario = (usuarioId, signal) => solicitar(`/admin/usuarios/${usuarioId}/sedes`, { signal })
+export const guardarSedesUsuario = (usuarioId, sedeIds) => solicitar(`/admin/usuarios/${usuarioId}/sedes`, { metodo: 'PUT', cuerpo: { sedeIds } })
+
+// Dashboard comercial: agregados de ventas (sede, vendedor, canal, medio de pago, serie temporal)
+export const dashboardComercial = (params = {}, signal) => {
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''))
+  const s = q.toString()
+  return solicitar(`/admin/dashboard-comercial${s ? `?${s}` : ''}`, { signal })
+}
+
+// Contactos: alta rápida (usado desde la venta en vivo para registrar cliente ocasional como contacto)
+export const crearContacto = (cuerpo) => solicitar('/admin/contactos', { metodo: 'POST', cuerpo })
+
+// Promociones: autorización manual (solo administrador) cuando el backend detecta pérdida estimada
+export const autorizarPromocion = (id, cuerpo) => solicitar(`/admin/promociones/${id}/autorizar`, { metodo: 'POST', cuerpo })
+
+// Rentabilidad de ventas: reporte agregado de utilidad/margen usando costo histórico (solo administrador)
+export const rentabilidadVentas = (params = {}, signal) => {
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''))
+  const s = q.toString()
+  return solicitar(`/admin/ventas/rentabilidad${s ? `?${s}` : ''}`, { signal })
+}
+
+// Caja: apertura/cierre de sesión de caja por sede, movimientos de ingreso/retiro, arqueo y
+// cierre con snapshot. Para administrador, `sedeId` es necesario cuando no se envía `sesionId`
+// (puede consultar cualquier sede); para vendedor siempre se usa su sede activa.
+const query = (params = {}) => {
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''))
+  const s = q.toString()
+  return s ? `?${s}` : ''
+}
+
+export const estadoCaja = (params = {}, signal) => solicitar(`/admin/caja/estado${query(params)}`, { signal })
+export const abrirCaja = (cuerpo) => solicitar('/admin/caja/abrir', { metodo: 'POST', cuerpo })
+export const listarMovimientosCaja = (params = {}, signal) => solicitar(`/admin/caja/movimientos${query(params)}`, { signal })
+export const registrarMovimientoCaja = (cuerpo) => solicitar('/admin/caja/movimientos', { metodo: 'POST', cuerpo })
+export const ventasCaja = (params = {}, signal) => solicitar(`/admin/caja/ventas${query(params)}`, { signal })
+export const registrarArqueoCaja = (cuerpo) => solicitar('/admin/caja/arqueo', { metodo: 'POST', cuerpo })
+export const cerrarCaja = (cuerpo = {}) => solicitar('/admin/caja/cerrar', { metodo: 'POST', cuerpo })
+export const historialCaja = (params = {}, signal) => solicitar(`/admin/caja/historial${query(params)}`, { signal })
+export const detalleCierreCaja = (id, signal) => solicitar(`/admin/caja/historial/${id}`, { signal })
+
+// BD: copias de seguridad y purga total (solo administrador)
+export const listarBackups = (signal) => solicitar('/admin/bd/backups', { signal })
+export const crearBackup = () => solicitar('/admin/bd/backups', { metodo: 'POST' })
+export const restaurarBackup = (archivo) => solicitar(`/admin/bd/backups/${archivo}/restaurar`, { metodo: 'POST' })
+export const purgarBaseDatos = (confirmacion, password) => solicitar('/admin/bd/purgar', { metodo: 'DELETE', cuerpo: { confirmacion, password } })
+
+// Créditos de cliente (generados por devoluciones), consultables por contacto para aplicarlos
+// como medio de pago adicional en una venta nueva.
+export const creditosDisponiblesContacto = (contactoId, signal) => solicitar(`/admin/creditos${query({ contactoId })}`, { signal })

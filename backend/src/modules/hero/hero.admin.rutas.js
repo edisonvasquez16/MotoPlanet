@@ -3,7 +3,7 @@ const servicio = require('./hero.servicio');
 const { idValido } = require('../admin/crud');
 const { recibirImagen } = require('../admin/imagenes.rutas');
 
-// Montado en /api/admin/hero-slides (sesión + rol editor/administrador desde admin.rutas.js)
+// Montado en /api/admin/hero-slides (sesión + rol administrador desde admin.rutas.js)
 const router = Router();
 
 const manejar = (fn, estado = 200) => async (req, res, next) => {

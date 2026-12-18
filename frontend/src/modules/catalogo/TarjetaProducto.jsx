@@ -1,12 +1,13 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { Card, Box, Stack, Typography } from '@mui/material'
 import ImagenProducto from '../../shared/ui/ImagenProducto'
 import Insignia from '../../shared/ui/Insignia'
-import { imagenPrincipal, insigniasProducto, normalizarNombre, detalleProducto, colorPorDefecto } from '../../shared/producto'
+import { imagenPrincipal, insigniasProducto, normalizarNombre, detalleProducto, colorPorDefecto, variantesDeColor } from '../../shared/producto'
 import { mensajeProducto } from '../whatsapp/whatsapp'
 import BotonWhatsAppConsulta from '../whatsapp/BotonWhatsAppConsulta'
 import BotonAgregarConsulta from '../consulta/BotonAgregarConsulta'
+import DialogoTalla from '../consulta/DialogoTalla'
 import PrecioProducto from './PrecioProducto'
 import logo from '../../assets/MotoPlanetLogo.jpeg'
 import { alfa } from '../../theme/tokens'
@@ -15,11 +16,22 @@ const clamp = (lineas) => ({ display: '-webkit-box', WebkitLineClamp: lineas, We
 
 // Tarjeta única: imagen > insignias > marca > nombre > ref/talla > precio > acciones (WhatsApp + agregar a consulta)
 export default function TarjetaProducto({ producto }) {
-  const [colorActivo] = useState(() => colorPorDefecto(producto))
+  const multiColor = producto.tieneColores && (producto.colores?.length ?? 0) > 1
+  const [colorElegido, setColorElegido] = useState(() => colorPorDefecto(producto))
+  const [tallaElegida, setTallaElegida] = useState(null)
+  const [dialogoAbierto, setDialogoAbierto] = useState(false)
+  const origenDialogoRef = useRef(null) // 'whatsapp' | null (otro valor = flujo normal, sin continuación)
+  const solicitarWhatsAppRef = useRef(null)
+  const requiereTalla = variantesDeColor(producto, colorElegido).length > 0
   const url = `${window.location.origin}/producto/${producto.slug}`
   const nombre = normalizarNombre(producto.nombre)
   const insignias = insigniasProducto(producto)
   const detalle = detalleProducto(producto)
+
+  // Antes de consultar por WhatsApp, si el producto tiene más de un color y/o tallas, se pregunta
+  // primero en el diálogo; solo al confirmar se invoca `armarMensaje` (el formulario de contacto va después).
+  const armarMensaje = (nombreCliente) => mensajeProducto(producto, url, tallaElegida ?? colorElegido?.variantes?.[0]?.talla ?? null, nombreCliente)
+
   return (
     <Card
       component="article"
@@ -65,14 +77,30 @@ export default function TarjetaProducto({ producto }) {
         <Box component="img" src={logo} alt="MotoPlanet" loading="lazy" sx={{ width: 36, height: 36, borderRadius: 1, objectFit: 'cover', bgcolor: 'common.white', border: '1px solid', borderColor: 'divider' }} />
         <Stack direction="row" spacing={1}>
         <BotonWhatsAppConsulta
-          armarMensaje={(nombre) => mensajeProducto(producto, url, colorActivo?.variantes?.[0]?.talla ?? null, nombre)}
+          antesDeConsultar={multiColor || requiereTalla ? () => { origenDialogoRef.current = 'whatsapp'; setDialogoAbierto(true) } : null}
+          exponerSolicitar={(solicitar) => { solicitarWhatsAppRef.current = solicitar }}
+          armarMensaje={armarMensaje}
           etiqueta={`Consultar: ${nombre}`} origen="tarjeta_producto"
-          productos={[{ productoId: producto.id, productoColorId: colorActivo?.productoColorId ?? null }]}
+          productos={[{ productoId: producto.id, productoColorId: colorElegido?.productoColorId ?? null }]}
           sx={{ width: 36, height: 36, '& svg': { fontSize: 18 } }}
         />
         <BotonAgregarConsulta producto={producto} compacto sx={{ width: 36, height: 36, '& svg': { fontSize: 18 } }} />
         </Stack>
       </Stack>
+      {(multiColor || requiereTalla) && dialogoAbierto && (
+        <DialogoTalla
+          producto={producto} color={multiColor ? null : colorElegido} colores={multiColor ? producto.colores : undefined}
+          abierto={dialogoAbierto} onCerrar={() => { origenDialogoRef.current = null; setDialogoAbierto(false) }}
+          onConfirmar={(c, v) => {
+            const eraWhatsApp = origenDialogoRef.current === 'whatsapp'
+            origenDialogoRef.current = null
+            setColorElegido(c)
+            setTallaElegida(v?.talla ?? null)
+            setDialogoAbierto(false)
+            if (eraWhatsApp) solicitarWhatsAppRef.current?.((nombreCliente) => mensajeProducto(producto, url, v?.talla ?? c?.variantes?.[0]?.talla ?? null, nombreCliente))
+          }}
+        />
+      )}
     </Card>
   )
 }

@@ -11,8 +11,6 @@ export default function ChipsFiltros({ filtros, facetas, cambiar, limpiar, hayFi
     ...(filtros.disponible ? [{ clave: 'd', texto: filtros.disponible === 'true' ? 'Disponibles' : 'Agotados', quitar: () => cambiar({ disponible: '' }) }] : []),
     ...(filtros.precioMin != null ? [{ clave: 'pmin', texto: `Desde ${formatearPrecio(filtros.precioMin)}`, quitar: () => cambiar({ precioMin: null }) }] : []),
     ...(filtros.precioMax != null ? [{ clave: 'pmax', texto: `Hasta ${formatearPrecio(filtros.precioMax)}`, quitar: () => cambiar({ precioMax: null }) }] : []),
-    ...(filtros.modeloMoto ? [{ clave: 'mm', texto: `Moto: ${filtros.modeloMoto}`, quitar: () => cambiar({ modeloMoto: '' }) }] : []),
-    ...(filtros.modeloCasco ? [{ clave: 'mc', texto: `Casco: ${filtros.modeloCasco}`, quitar: () => cambiar({ modeloCasco: '' }) }] : []),
   ]
   if (!chips.length) return null
   return (

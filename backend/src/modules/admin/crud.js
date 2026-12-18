@@ -7,8 +7,12 @@ const idValido = (valor) => aEnteroPositivo(valor, 'id', { min: 1 });
 
 // Genera listar/obtener/crear/actualizar/eliminar para una tabla.
 // `normalizar(cuerpo, actual)` valida y devuelve el objeto de columnas a guardar.
-const crearCrud = ({ tabla, columnas, orden, normalizar, despuesDeGuardar, enriquecer }) => {
+// `middlewareEscritura` (opcional): middleware aplicado SOLO a POST/PUT/DELETE (ej. restringir
+// a administrador cuando el router se monta con un rol de lectura más permisivo (vendedor), como
+// ocurre con el catálogo que el vendedor puede consultar pero no modificar).
+const crearCrud = ({ tabla, columnas, orden, normalizar, despuesDeGuardar, enriquecer, middlewareEscritura }) => {
   const router = Router();
+  const soloEscritura = middlewareEscritura ? [middlewareEscritura] : [];
   const releer = async (id) => {
     const fila = await obtener(`SELECT * FROM ${tabla} WHERE id = ?`, [id]);
     return enriquecer ? enriquecer(fila) : fila;
@@ -28,15 +32,15 @@ const crearCrud = ({ tabla, columnas, orden, normalizar, despuesDeGuardar, enriq
     } catch (e) { next(e); }
   });
 
-  router.post('/', async (req, res, next) => {
+  router.post('/', ...soloEscritura, async (req, res, next) => {
     let idCreado = null;
     try {
-      const datos = await normalizar(req.body || {}, null);
+      const datos = await normalizar(req.body || {}, null, req);
       const r = await ejecutar(
         `INSERT INTO ${tabla} (${columnas.join(', ')}) VALUES (${columnas.map(() => '?').join(', ')})`,
         columnas.map((c) => datos[c]));
       idCreado = r.id;
-      if (despuesDeGuardar) await despuesDeGuardar(r.id, req.body || {});
+      if (despuesDeGuardar) await despuesDeGuardar(r.id, req.body || {}, req);
       res.status(201).json({ datos: await releer(r.id) });
     } catch (e) {
       // Si `despuesDeGuardar` falla tras el INSERT (ej. color/variante inválidos), se revierte
@@ -48,20 +52,20 @@ const crearCrud = ({ tabla, columnas, orden, normalizar, despuesDeGuardar, enriq
     }
   });
 
-  router.put('/:id', async (req, res, next) => {
+  router.put('/:id', ...soloEscritura, async (req, res, next) => {
     try {
       const id = idValido(req.params.id);
       const actual = await obtener(`SELECT * FROM ${tabla} WHERE id = ?`, [id]);
       if (!actual) throw noEncontrado();
-      const datos = await normalizar(req.body || {}, actual);
+      const datos = await normalizar(req.body || {}, actual, req);
       await ejecutar(`UPDATE ${tabla} SET ${columnas.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`,
         [...columnas.map((c) => datos[c]), id]);
-      if (despuesDeGuardar) await despuesDeGuardar(id, req.body || {});
+      if (despuesDeGuardar) await despuesDeGuardar(id, req.body || {}, req);
       res.json({ datos: await releer(id) });
     } catch (e) { next(e); }
   });
 
-  router.delete('/:id', async (req, res, next) => {
+  router.delete('/:id', ...soloEscritura, async (req, res, next) => {
     try {
       const r = await ejecutar(`DELETE FROM ${tabla} WHERE id = ?`, [idValido(req.params.id)]);
       if (!r.cambios) throw noEncontrado();

@@ -1,15 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useMemo } from 'react'
 import {
   Box, Table, TableHead, TableRow, TableCell, TableBody, Paper, TableContainer, TextField, MenuItem,
-  Button, Dialog, DialogTitle, DialogContent, DialogActions, Alert, Stack, CircularProgress, Typography,
+  Button, Dialog, DialogTitle, DialogContent, DialogActions, Alert, CircularProgress, Typography,
   Autocomplete, Grid,
 } from '@mui/material'
 import useDatos from '../../shared/useDatos'
 import { Estado } from '../../shared/Estados'
 import EncabezadoModulo from './ui/EncabezadoModulo'
 import { useAviso } from './ui/useAviso'
-import { MODULOS } from './metadatosModulos'
+import { moduloPorRuta } from './metadatosModulos'
 import { listarInventario, listarRecurso, ajustarInventario, obtenerProducto } from './servicioAdmin'
+import { useSesion } from './useSesion'
+
+const normalizarTexto = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
 const TIPOS = [{ valor: 'entrada', texto: 'Entrada' }, { valor: 'salida', texto: 'Salida' }, { valor: 'ajuste', texto: 'Ajuste (fija el total)' }]
 const VACIO = { sedeId: '', productoId: '', productoColorId: '', productoVarianteId: '', cantidad: '', tipo: 'entrada', motivo: '' }
@@ -24,7 +27,8 @@ function FormularioAjuste({ sedes, abierto, onCerrar, onGuardado }) {
   const { avisar } = useAviso()
   // Lista completa de productos para el buscador; se centraliza en este listado en lugar de recordar IDs
   const { datos: datosProductos } = useDatos((s) => listarRecurso('productos', s), [])
-  const productos = datosProductos?.datos ?? []
+  // Los servicios no manejan inventario: se excluyen de las opciones de ajuste
+  const productos = (datosProductos?.datos ?? []).filter((p) => !p.es_servicio)
 
   const cambiarProductoId = (valor) => {
     setF((x) => ({ ...x, productoId: valor, productoColorId: '', productoVarianteId: '' }))
@@ -33,6 +37,7 @@ function FormularioAjuste({ sedes, abierto, onCerrar, onGuardado }) {
   }
 
   const seleccionarProducto = (p) => {
+    if (p?.es_servicio) return
     setF((x) => ({ ...x, productoId: p ? String(p.id) : '', productoColorId: '', productoVarianteId: '' }))
     setProducto(p ?? null)
     setErrorProducto('')
@@ -46,7 +51,15 @@ function FormularioAjuste({ sedes, abierto, onCerrar, onGuardado }) {
     const temporizador = setTimeout(() => {
       setBuscandoProducto(true)
       obtenerProducto(id, controlador.signal)
-        .then((r) => { setProducto(r.datos); setF((x) => ({ ...x, productoColorId: '', productoVarianteId: '' })) })
+        .then((r) => {
+          if (r.datos?.es_servicio) {
+            setProducto(null)
+            setErrorProducto('Este producto es un servicio: no maneja inventario')
+            return
+          }
+          setProducto(r.datos)
+          setF((x) => ({ ...x, productoColorId: '', productoVarianteId: '' }))
+        })
         .catch((err) => { if (err.name !== 'AbortError') { setProducto(null); setErrorProducto('No se encontró un producto con ese ID') } })
         .finally(() => setBuscandoProducto(false))
     }, 400)
@@ -152,31 +165,40 @@ function FormularioAjuste({ sedes, abierto, onCerrar, onGuardado }) {
 }
 
 export default function AdminInventario() {
-  const [sedeId, setSedeId] = useState('')
+  const { usuario } = useSesion()
+  const esVendedor = usuario?.rol === 'vendedor'
+  const [sedeId, setSedeId] = useState(esVendedor ? (usuario?.sedeActivaId ?? '') : '')
   const [dialogo, setDialogo] = useState(false)
   // Cambia en cada apertura para remontar el formulario y así partir siempre de un estado limpio
   const [dialogoClave, setDialogoClave] = useState(0)
   const { datos: datosSedes } = useDatos((s) => listarRecurso('sedes', s), [])
   const sedes = datosSedes?.datos ?? []
   const { datos, cargando, error, recargar } = useDatos((s) => listarInventario(sedeId || null, s), [sedeId])
-  const filas = datos?.datos ?? []
-  const modulo = MODULOS.find((m) => m.a === '/admin/inventario')
+  const filas = useMemo(() => datos?.datos ?? [], [datos])
+  const modulo = moduloPorRuta('/admin/inventario')
+
+  const [filtros, setFiltros] = useState({ producto: '', color: '', talla: '' })
+  const cambiarFiltro = (nombre, valor) => setFiltros((f) => ({ ...f, [nombre]: valor }))
+  const hayFiltros = Object.values(filtros).some((v) => (v ?? '').trim())
+
+  const filasFiltradas = useMemo(() => {
+    const qProducto = normalizarTexto(filtros.producto)
+    const qColor = normalizarTexto(filtros.color)
+    const qTalla = normalizarTexto(filtros.talla)
+    return filas.filter((f) => (
+      (!qProducto || normalizarTexto(f.producto_nombre).includes(qProducto))
+      && (!qColor || normalizarTexto(f.color_nombre ?? '').includes(qColor))
+      && (!qTalla || normalizarTexto(f.talla ?? '').includes(qTalla))
+    ))
+  }, [filas, filtros])
 
   return (
     <Box>
-      <EncabezadoModulo icono={modulo?.icono} titulo="Inventario" descripcion={modulo?.descripcion}>
-        <Button variant="contained" color="accent" onClick={() => { setDialogoClave((k) => k + 1); setDialogo(true) }} disabled={!sedes.length}>Registrar ajuste</Button>
+      <EncabezadoModulo icono={modulo?.icono} titulo={modulo?.texto} descripcion={modulo?.descripcion}>
+        {!esVendedor && (
+          <Button variant="contained" color="accent" onClick={() => { setDialogoClave((k) => k + 1); setDialogo(true) }} disabled={!sedes.length}>Registrar ajuste</Button>
+        )}
       </EncabezadoModulo>
-      <Alert severity="info" sx={{ mb: 2 }}>
-        Este inventario es de uso interno (existencias por sede). No descuenta nada automáticamente al cotizar por WhatsApp;
-        solo se descuenta cuando se confirma una venta ya acordada, desde el módulo de Contactos.
-      </Alert>
-      <Stack direction="row" spacing={2} sx={{ mb: 2 }}>
-        <TextField select label="Sede" size="small" sx={{ minWidth: 220 }} value={sedeId} onChange={(e) => setSedeId(e.target.value)}>
-          <MenuItem value="">Todas (consolidado)</MenuItem>
-          {sedes.map((s) => <MenuItem key={s.id} value={s.id}>{s.nombre}</MenuItem>)}
-        </TextField>
-      </Stack>
       <Estado cargando={cargando} error={error} onReintentar={recargar} vacio={!filas.length} textoVacio="Sin existencias registradas todavía.">
         <TableContainer component={Paper} variant="outlined">
           <Table size="small">
@@ -188,9 +210,35 @@ export default function AdminInventario() {
                 <TableCell sx={{ bgcolor: 'surfaceVariant.main', fontWeight: 700 }}>Sede</TableCell>
                 <TableCell sx={{ bgcolor: 'surfaceVariant.main', fontWeight: 700 }} align="right">Cantidad</TableCell>
               </TableRow>
+              <TableRow>
+                <TableCell sx={{ py: 0.5 }}>
+                  <TextField size="small" fullWidth placeholder="Filtrar" value={filtros.producto} onChange={(e) => cambiarFiltro('producto', e.target.value)}
+                    slotProps={{ htmlInput: { 'aria-label': 'Filtrar por Producto' } }} />
+                </TableCell>
+                <TableCell sx={{ py: 0.5 }}>
+                  <TextField size="small" fullWidth placeholder="Filtrar" value={filtros.color} onChange={(e) => cambiarFiltro('color', e.target.value)}
+                    slotProps={{ htmlInput: { 'aria-label': 'Filtrar por Color' } }} />
+                </TableCell>
+                <TableCell sx={{ py: 0.5 }}>
+                  <TextField size="small" fullWidth placeholder="Filtrar" value={filtros.talla} onChange={(e) => cambiarFiltro('talla', e.target.value)}
+                    slotProps={{ htmlInput: { 'aria-label': 'Filtrar por Talla' } }} />
+                </TableCell>
+                <TableCell sx={{ py: 0.5 }}>
+                  <TextField select size="small" fullWidth value={sedeId} disabled={esVendedor}
+                    onChange={(e) => setSedeId(e.target.value)}
+                    slotProps={{ htmlInput: { 'aria-label': 'Filtrar por Sede' } }}>
+                    {!esVendedor && <MenuItem value="">Todas (consolidado)</MenuItem>}
+                    {sedes.map((s) => <MenuItem key={s.id} value={s.id}>{s.nombre}</MenuItem>)}
+                  </TextField>
+                </TableCell>
+                <TableCell align="right" sx={{ py: 0.5 }}>
+                  {hayFiltros && <Button size="small" onClick={() => setFiltros({ producto: '', color: '', talla: '' })}>Limpiar</Button>}
+                </TableCell>
+              </TableRow>
             </TableHead>
             <TableBody>
-              {filas.map((f) => (
+              {!filasFiltradas.length && <TableRow><TableCell colSpan={5} align="center" sx={{ py: 4, color: 'text.secondary' }}>Ningún registro coincide con los filtros.</TableCell></TableRow>}
+              {filasFiltradas.map((f) => (
                 <TableRow key={f.id} hover>
                   <TableCell>{f.producto_nombre}</TableCell>
                   <TableCell>{f.color_nombre ?? '—'}</TableCell>

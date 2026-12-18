@@ -7,4 +7,30 @@ const calcularPrecioConDescuento = (precio, promociones) => {
   return Math.max(0, Math.min(...candidatos));
 };
 
-module.exports = { calcularPrecioConDescuento };
+// Umbral porcentual bajo el cual un margen se considera "bajo" y debe alertarse en el panel admin.
+const UMBRAL_MARGEN_BAJO = 15;
+
+// Utilidad bruta por unidad = venta - costo. null si falta alguno de los dos valores.
+const calcularUtilidad = (costo, venta) => {
+  if (costo == null || venta == null) return null;
+  return venta - costo;
+};
+
+// Margen porcentual sobre el precio de venta = ((venta - costo) / venta) * 100, redondeado a 1 decimal.
+// null si falta costo/venta o si venta es 0 (división por cero indefinida matemáticamente).
+const calcularMargen = (costo, venta) => {
+  if (costo == null || venta == null || venta === 0) return null;
+  return Math.round(((venta - costo) / venta) * 1000) / 10;
+};
+
+// Pérdida por unidad al vender a un precio promocional = costo - precioPromocional.
+// Positivo = pérdida (se vende por debajo del costo); negativo o cero = sigue siendo rentable.
+// null si no se conoce el costo.
+const calcularPerdidaUnidad = (costo, precioPromocional) => {
+  if (costo == null) return null;
+  return costo - precioPromocional;
+};
+
+module.exports = {
+  calcularPrecioConDescuento, UMBRAL_MARGEN_BAJO, calcularUtilidad, calcularMargen, calcularPerdidaUnidad,
+};

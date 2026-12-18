@@ -2,8 +2,8 @@
 --
 -- Este archivo define el estado final y único del esquema (la aplicación inicia siempre
 -- desde una base de datos nueva, sin historial de migraciones que aplicar): jerarquía
--- Producto → Color → Talla (variantes), guías de tallas por categoría, modelos de
--- moto/casco con compatibilidad, inventario por sede, contactos de WhatsApp y registro
+-- Producto → Color → Talla (variantes), guías de tallas por categoría,
+-- inventario por sede, contactos de WhatsApp y registro
 -- administrativo retroactivo de ventas. No hay carritos, pagos ni checkout en línea.
 --
 -- Todas las sentencias usan CREATE TABLE/INDEX IF NOT EXISTS e INSERT OR IGNORE, por lo que
@@ -81,12 +81,16 @@ CREATE TABLE IF NOT EXISTS productos (
   slug TEXT NOT NULL UNIQUE,
   referencia TEXT UNIQUE,
   descripcion TEXT,
-  precio INTEGER CHECK (precio IS NULL OR precio >= 0),
+  precio_venta INTEGER CHECK (precio_venta IS NULL OR precio_venta >= 0),
+  -- Costo de adquisición/producción. NUNCA se expone en endpoints públicos (solo panel admin).
+  precio_costo INTEGER CHECK (precio_costo IS NULL OR precio_costo >= 0),
   -- En desuso: la disponibilidad ya no se edita manualmente, se deriva de `inventario` (ver catalogo.repositorio.js).
   -- Se conserva la columna para no requerir migración destructiva.
   disponible INTEGER CHECK (disponible IS NULL OR disponible IN (0, 1)),
   destacado INTEGER NOT NULL DEFAULT 0 CHECK (destacado IN (0, 1)),
   activo INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1)),
+  -- Un producto "servicio" (ej. instalación, mantenimiento) no maneja colores, tallas ni inventario: siempre disponible.
+  es_servicio INTEGER NOT NULL DEFAULT 0 CHECK (es_servicio IN (0, 1)),
   creado_en TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_productos_categoria ON productos(categoria_id, activo);
@@ -125,7 +129,9 @@ CREATE TABLE IF NOT EXISTS producto_variantes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   producto_color_id INTEGER NOT NULL REFERENCES producto_colores(id) ON DELETE CASCADE,
   talla TEXT NOT NULL CHECK (length(trim(talla)) BETWEEN 1 AND 10),
-  precio INTEGER CHECK (precio IS NULL OR precio >= 0),
+  precio_venta INTEGER CHECK (precio_venta IS NULL OR precio_venta >= 0),
+  -- Costo de adquisición de esta variante. NULL = hereda el precio_costo del producto.
+  precio_costo INTEGER CHECK (precio_costo IS NULL OR precio_costo >= 0),
   disponible INTEGER CHECK (disponible IS NULL OR disponible IN (0, 1)),
   orden INTEGER NOT NULL DEFAULT 0,
   activa INTEGER NOT NULL DEFAULT 1 CHECK (activa IN (0, 1)),
@@ -161,10 +167,33 @@ CREATE TABLE IF NOT EXISTS promociones (
   fecha_fin TEXT NOT NULL,
   activa INTEGER NOT NULL DEFAULT 1 CHECK (activa IN (0, 1)),
   destacada INTEGER NOT NULL DEFAULT 0 CHECK (destacada IN (0, 1)),
+  estado TEXT NOT NULL DEFAULT 'ACTIVA' CHECK (estado IN ('BORRADOR', 'PENDIENTE_APROBACION', 'APROBADA', 'RECHAZADA', 'ACTIVA', 'FINALIZADA')),
+  requiere_autorizacion INTEGER NOT NULL DEFAULT 0 CHECK (requiere_autorizacion IN (0, 1)),
+  usuario_creador_id INTEGER REFERENCES usuarios_admin(id),
   CHECK (fecha_fin >= fecha_inicio),
   CHECK (tipo <> 'porcentaje' OR valor <= 100)
 );
 CREATE INDEX IF NOT EXISTS idx_promociones_vigencia ON promociones(fecha_inicio, fecha_fin);
+
+-- Solicitudes/registros de autorización para promociones que implican vender por debajo del
+-- costo (o que requieren aprobación por política de la tienda).
+CREATE TABLE IF NOT EXISTS autorizaciones_promocion (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  promocion_id INTEGER NOT NULL REFERENCES promociones(id) ON DELETE CASCADE,
+  producto_id INTEGER NOT NULL REFERENCES productos(id),
+  producto_variante_id INTEGER REFERENCES producto_variantes(id),
+  precio_costo_considerado INTEGER NOT NULL CHECK (precio_costo_considerado >= 0),
+  precio_venta_habitual INTEGER NOT NULL CHECK (precio_venta_habitual >= 0),
+  precio_promocional INTEGER NOT NULL CHECK (precio_promocional >= 0),
+  perdida_estimada_unidad INTEGER NOT NULL, -- costo - promocional (positivo = pérdida)
+  estado TEXT NOT NULL DEFAULT 'PENDIENTE' CHECK (estado IN ('PENDIENTE', 'APROBADA', 'RECHAZADA')),
+  usuario_solicitante_id INTEGER REFERENCES usuarios_admin(id),
+  usuario_autorizador_id INTEGER REFERENCES usuarios_admin(id),
+  motivo TEXT,
+  creado_en TEXT NOT NULL DEFAULT (datetime('now')),
+  resuelto_en TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_autorizaciones_promocion ON autorizaciones_promocion(promocion_id, estado);
 
 CREATE TABLE IF NOT EXISTS producto_promocion (
   producto_id INTEGER NOT NULL REFERENCES productos(id) ON DELETE CASCADE,
@@ -188,6 +217,8 @@ CREATE TABLE IF NOT EXISTS eventos (
 CREATE INDEX IF NOT EXISTS idx_eventos_fecha ON eventos(fecha_inicio);
 
 -- Datos generales de la tienda (fila única: id = 1).
+-- Columnas nit, razon_social y logo_ruta se agregan de forma idempotente vía ALTER TABLE
+-- (ver iniciar.js, SQLite no soporta "ADD COLUMN IF NOT EXISTS"), usadas en comprobantes de venta.
 CREATE TABLE IF NOT EXISTS tienda (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   nombre TEXT NOT NULL,
@@ -212,8 +243,8 @@ CREATE TABLE IF NOT EXISTS sedes (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_sedes_nombre ON sedes(nombre COLLATE NOCASE);
 
 INSERT OR IGNORE INTO sedes (nombre, direccion, mapa_url, orden) VALUES
-  ('Sede Calle 4ta', 'Calle 4 # 18-52 (Barrio La Esmeralda)', 'https://maps.app.goo.gl/JWoXkJSf2LKQ8C9S6', 1),
-  ('Sede Autopista', 'Transversal 9 # 1N-223 Local 1 (Autopista, al lado del Comando de Policía)', 'https://share.google/ZMuXZJME3edfBDf3w', 2);
+  ('Sede Calle 4ta', 'Calle 4 # 18-52 - La Esmeralda', 'https://maps.app.goo.gl/JWoXkJSf2LKQ8C9S6', 1),
+  ('Sede Autopista', 'Transversal 9 # 1N-223 Local 1 - Autopista', 'https://maps.app.goo.gl/FPMsAMLnWRCko1wz9', 2);
 
 -- Roles y usuarios del panel administrativo (no hay cuentas de clientes/compradores).
 CREATE TABLE IF NOT EXISTS roles (
@@ -224,12 +255,23 @@ CREATE TABLE IF NOT EXISTS roles (
 CREATE TABLE IF NOT EXISTS usuarios_admin (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   nombre TEXT NOT NULL,
+  -- "email" es el identificador/nombre de usuario de acceso al panel (texto libre,
+  -- ej. "nombre.apellido"); ya no se exige que sea un correo electrónico real.
   email TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
   rol_id INTEGER NOT NULL REFERENCES roles(id),
   activo INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1)),
   creado_en TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- Asignación de sedes a usuarios del panel (un usuario -vendedor- puede quedar
+-- restringido a una o varias sedes; un usuario sin filas aquí no tiene restricción de sede).
+CREATE TABLE IF NOT EXISTS usuario_sedes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  usuario_admin_id INTEGER NOT NULL REFERENCES usuarios_admin(id) ON DELETE CASCADE,
+  sede_id INTEGER NOT NULL REFERENCES sedes(id) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_usuario_sedes_unico ON usuario_sedes(usuario_admin_id, sede_id);
 
 -- Hero Slider administrable de la portada.
 --
@@ -273,45 +315,6 @@ FOR EACH ROW WHEN NEW.actualizado_en = OLD.actualizado_en
 BEGIN
   UPDATE hero_slides SET actualizado_en = datetime('now') WHERE id = NEW.id;
 END;
-
--- Modelos de moto/casco y compatibilidad de accesorios/repuestos. Se reutiliza la tabla
--- `marcas` genérica (campo `tipos`) en vez de tablas de marcas separadas por tipo; el admin
--- filtra por `tipos LIKE '%moto%'`/`'%casco%'`.
-CREATE TABLE IF NOT EXISTS modelos_moto (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  marca_id INTEGER NOT NULL REFERENCES marcas(id),
-  nombre TEXT NOT NULL,
-  slug TEXT NOT NULL,
-  anio_inicio INTEGER,
-  anio_fin INTEGER,
-  activo INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1)),
-  UNIQUE (marca_id, nombre)
-);
-CREATE INDEX IF NOT EXISTS idx_modelos_moto_marca ON modelos_moto(marca_id, activo);
-
-CREATE TABLE IF NOT EXISTS modelos_casco (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  marca_id INTEGER NOT NULL REFERENCES marcas(id),
-  nombre TEXT NOT NULL,
-  slug TEXT NOT NULL,
-  activo INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1)),
-  UNIQUE (marca_id, nombre)
-);
-CREATE INDEX IF NOT EXISTS idx_modelos_casco_marca ON modelos_casco(marca_id, activo);
-
-CREATE TABLE IF NOT EXISTS producto_compatibilidad_moto (
-  producto_id INTEGER NOT NULL REFERENCES productos(id) ON DELETE CASCADE,
-  modelo_moto_id INTEGER NOT NULL REFERENCES modelos_moto(id) ON DELETE CASCADE,
-  PRIMARY KEY (producto_id, modelo_moto_id)
-);
-CREATE INDEX IF NOT EXISTS idx_compat_moto_modelo ON producto_compatibilidad_moto(modelo_moto_id);
-
-CREATE TABLE IF NOT EXISTS producto_compatibilidad_casco (
-  producto_id INTEGER NOT NULL REFERENCES productos(id) ON DELETE CASCADE,
-  modelo_casco_id INTEGER NOT NULL REFERENCES modelos_casco(id) ON DELETE CASCADE,
-  PRIMARY KEY (producto_id, modelo_casco_id)
-);
-CREATE INDEX IF NOT EXISTS idx_compat_casco_modelo ON producto_compatibilidad_casco(modelo_casco_id);
 
 -- Inventario por sede, ligado al nivel más específico disponible: variante (color+talla)
 -- si existe; si no, color; si no, el producto directo (accesorios sin color/talla).
@@ -388,6 +391,23 @@ CREATE INDEX IF NOT EXISTS idx_contacto_historial_contacto ON contacto_historial
 -- Registro administrativo retroactivo de ventas ya acordadas por fuera del sitio (tienda
 -- física o WhatsApp). NO es un checkout en línea: se crea únicamente desde el panel admin
 -- al "confirmar" una venta sobre los ítems ya cotizados en un contacto.
+-- Nota: `contacto_id` se reutiliza conceptualmente como "cliente_id" (el contacto de WhatsApp
+-- asociado a la venta); no se duplica una columna nueva para ese propósito.
+-- Columnas de canal/estado/comprobante/anulación/cliente ocasional/snapshots de tienda se
+-- agregan de forma idempotente vía ALTER TABLE (ver iniciar.js, SQLite no soporta
+-- "ADD COLUMN IF NOT EXISTS"): canal, estado, numero_comprobante, total,
+-- cliente_ocasional_nombre, cliente_ocasional_telefono, motivo_anulacion, anulado_por,
+-- anulado_en, tienda_nombre_snapshot, tienda_nit_snapshot, tienda_razon_social_snapshot,
+-- tienda_direccion_snapshot.
+-- Columna `atendido_por_id` (ver iniciar.js, agregada de forma idempotente): usuario que
+-- ATENDIÓ comercialmente al cliente en tienda física, que puede ser distinto de
+-- `usuario_admin_id` (quien confirma/registra la venta en el sistema, trazabilidad de
+-- auditoría que NUNCA cambia). Es opcional/nullable: si no se especifica al confirmar la
+-- venta, el frontend puede preseleccionar al usuario actual, pero se permite cambiarla porque
+-- en tienda física es común que un vendedor registre una venta atendida por otro compañero.
+-- Útil para reportes de comisiones y seguimiento comercial por vendedor.
+-- Columna `sesion_caja_id` (ver iniciar.js, agregada de forma idempotente): sesión de caja
+-- (jornada abierta) bajo la cual se registró la venta, usada para el arqueo de cierre.
 CREATE TABLE IF NOT EXISTS ventas (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   contacto_id INTEGER REFERENCES contactos(id),
@@ -399,6 +419,7 @@ CREATE TABLE IF NOT EXISTS ventas (
 CREATE INDEX IF NOT EXISTS idx_ventas_sede ON ventas(sede_id, fecha);
 CREATE INDEX IF NOT EXISTS idx_ventas_contacto ON ventas(contacto_id);
 
+-- Columna descuento_unitario se agrega de forma idempotente vía ALTER TABLE (ver iniciar.js).
 CREATE TABLE IF NOT EXISTS venta_items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   venta_id INTEGER NOT NULL REFERENCES ventas(id) ON DELETE CASCADE,
@@ -406,9 +427,151 @@ CREATE TABLE IF NOT EXISTS venta_items (
   producto_color_id INTEGER REFERENCES producto_colores(id),
   producto_variante_id INTEGER REFERENCES producto_variantes(id),
   cantidad INTEGER NOT NULL CHECK (cantidad > 0),
-  precio_unitario INTEGER NOT NULL CHECK (precio_unitario >= 0)
+  precio_unitario INTEGER NOT NULL CHECK (precio_unitario >= 0),
+  -- Costo histórico vigente al momento de la venta (inmutable; no se recalcula si cambia precio_costo luego).
+  costo_unitario INTEGER CHECK (costo_unitario IS NULL OR costo_unitario >= 0)
 );
 CREATE INDEX IF NOT EXISTS idx_venta_items_venta ON venta_items(venta_id);
+
+-- Medios de pago aceptados por la tienda (efectivo, transferencia, tarjeta, etc.).
+-- Columnas nuevas agregadas de forma idempotente en iniciar.js (ver agregarColumnaSiNoExiste):
+--   requiere_referencia INTEGER NOT NULL DEFAULT 0 CHECK (requiere_referencia IN (0, 1))
+--   afecta_efectivo INTEGER NOT NULL DEFAULT 1 CHECK (afecta_efectivo IN (0, 1)) — indica si
+--   este medio de pago suma/resta al efectivo físico de caja (Efectivo = 1; Transferencia y
+--   Tarjeta = 0), usado para calcular el efectivo esperado en el arqueo de caja.
+CREATE TABLE IF NOT EXISTS medios_pago (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  nombre TEXT NOT NULL UNIQUE,
+  activo INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1))
+);
+
+-- Desglose de pago de una venta: una venta puede pagarse con varios medios combinados.
+-- Columna nueva agregada de forma idempotente en iniciar.js (ver agregarColumnaSiNoExiste):
+--   referencia TEXT (número/código del comprobante bancario; obligatoria cuando el medio
+--   de pago tiene requiere_referencia = 1, validado en el servicio, no con CHECK por depender
+--   de otra tabla)
+CREATE TABLE IF NOT EXISTS venta_pagos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  venta_id INTEGER NOT NULL REFERENCES ventas(id) ON DELETE CASCADE,
+  medio_pago_id INTEGER NOT NULL REFERENCES medios_pago(id),
+  valor INTEGER NOT NULL CHECK (valor > 0)
+);
+CREATE INDEX IF NOT EXISTS idx_venta_pagos_venta ON venta_pagos(venta_id);
+
+-- Contador de consecutivo de comprobante de venta por sede (un número por sede).
+CREATE TABLE IF NOT EXISTS contadores_comprobante (
+  sede_id INTEGER PRIMARY KEY REFERENCES sedes(id),
+  ultimo_numero INTEGER NOT NULL DEFAULT 0
+);
+
+-- Devoluciones administrativas sobre una venta ya registrada (no implica reembolso en línea).
+CREATE TABLE IF NOT EXISTS devoluciones (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  venta_id INTEGER NOT NULL REFERENCES ventas(id),
+  usuario_admin_id INTEGER NOT NULL REFERENCES usuarios_admin(id),
+  motivo TEXT NOT NULL,
+  creado_en TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Ítems devueltos de una venta, referenciando el ítem original.
+CREATE TABLE IF NOT EXISTS devolucion_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  devolucion_id INTEGER NOT NULL REFERENCES devoluciones(id) ON DELETE CASCADE,
+  venta_item_id INTEGER NOT NULL REFERENCES venta_items(id),
+  cantidad INTEGER NOT NULL CHECK (cantidad > 0)
+);
+
+-- Caja física por sede (puede haber más de una, aunque solo se siembra "Caja principal").
+CREATE TABLE IF NOT EXISTS cajas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sede_id INTEGER NOT NULL REFERENCES sedes(id),
+  nombre TEXT NOT NULL,
+  activa INTEGER NOT NULL DEFAULT 1 CHECK (activa IN (0,1)),
+  UNIQUE (sede_id, nombre)
+);
+
+-- Jornada de apertura/cierre de una caja (sesión de trabajo donde se registran ventas y
+-- movimientos manuales hasta que se cierra con un arqueo).
+CREATE TABLE IF NOT EXISTS sesiones_caja (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  caja_id INTEGER NOT NULL REFERENCES cajas(id),
+  sede_id INTEGER NOT NULL REFERENCES sedes(id),
+  abierto_por_id INTEGER NOT NULL REFERENCES usuarios_admin(id),
+  fondo_inicial INTEGER NOT NULL CHECK (fondo_inicial >= 0),
+  observaciones_apertura TEXT,
+  abierta_en TEXT NOT NULL DEFAULT (datetime('now')),
+  estado TEXT NOT NULL CHECK (estado IN ('ABIERTA','CERRADA')) DEFAULT 'ABIERTA',
+  cerrado_por_id INTEGER REFERENCES usuarios_admin(id),
+  cerrada_en TEXT,
+  total_ventas_snapshot INTEGER,
+  total_efectivo_snapshot INTEGER,
+  total_transferencia_snapshot INTEGER,
+  total_tarjeta_snapshot INTEGER,
+  total_ingresos_snapshot INTEGER,
+  total_retiros_snapshot INTEGER,
+  efectivo_esperado_snapshot INTEGER
+);
+-- Índice único parcial: barrera real contra dos sesiones ABIERTA simultáneas de la misma caja.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_sesiones_caja_abierta ON sesiones_caja(caja_id) WHERE estado = 'ABIERTA';
+CREATE INDEX IF NOT EXISTS idx_sesiones_caja_sede ON sesiones_caja(sede_id, estado);
+
+-- Ingresos/retiros manuales de caja (no ventas): inmutables, sin UPDATE/DELETE expuestos.
+CREATE TABLE IF NOT EXISTS movimientos_caja (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sesion_caja_id INTEGER NOT NULL REFERENCES sesiones_caja(id),
+  tipo TEXT NOT NULL CHECK (tipo IN ('INGRESO','RETIRO')),
+  categoria TEXT NOT NULL CHECK (categoria IN ('REINTEGRO','GASTO_OPERATIVO','RETIRO_ADMINISTRATIVO','OTRO')),
+  valor INTEGER NOT NULL CHECK (valor > 0),
+  descripcion TEXT NOT NULL,
+  usuario_admin_id INTEGER NOT NULL REFERENCES usuarios_admin(id),
+  creado_en TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_movimientos_caja_sesion ON movimientos_caja(sesion_caja_id, creado_en);
+
+-- Un arqueo por sesión de caja (se puede recontar antes de cerrar -> UPDATE sobre la misma fila).
+CREATE TABLE IF NOT EXISTS arqueos_caja (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sesion_caja_id INTEGER NOT NULL UNIQUE REFERENCES sesiones_caja(id),
+  efectivo_esperado INTEGER NOT NULL,
+  efectivo_contado INTEGER NOT NULL,
+  diferencia INTEGER NOT NULL,
+  estado TEXT NOT NULL CHECK (estado IN ('CUADRADO','SOBRANTE','FALTANTE')),
+  observaciones TEXT,
+  creado_en TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Detalle por denominación de un arqueo. La lista fija de denominaciones válidas la define
+-- el backend (no SQL): [100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50].
+CREATE TABLE IF NOT EXISTS arqueo_denominaciones (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  arqueo_id INTEGER NOT NULL REFERENCES arqueos_caja(id) ON DELETE CASCADE,
+  denominacion INTEGER NOT NULL,
+  cantidad INTEGER NOT NULL CHECK (cantidad >= 0),
+  subtotal INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_arqueo_denominaciones_arqueo ON arqueo_denominaciones(arqueo_id);
+
+-- Crédito para canje generado por una devolución (nunca reembolso de dinero en efectivo).
+CREATE TABLE IF NOT EXISTS creditos_cliente (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  devolucion_id INTEGER NOT NULL REFERENCES devoluciones(id),
+  venta_id INTEGER NOT NULL REFERENCES ventas(id),
+  contacto_id INTEGER NOT NULL REFERENCES contactos(id),
+  valor INTEGER NOT NULL CHECK (valor > 0),
+  valor_disponible INTEGER NOT NULL CHECK (valor_disponible >= 0),
+  estado TEXT NOT NULL CHECK (estado IN ('DISPONIBLE','USADO','ANULADO')) DEFAULT 'DISPONIBLE',
+  creado_en TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_creditos_cliente_contacto ON creditos_cliente(contacto_id, estado);
+
+-- Desglose de créditos usados como "pago" en una venta nueva.
+CREATE TABLE IF NOT EXISTS venta_creditos_aplicados (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  venta_id INTEGER NOT NULL REFERENCES ventas(id) ON DELETE CASCADE,
+  credito_id INTEGER NOT NULL REFERENCES creditos_cliente(id),
+  valor_aplicado INTEGER NOT NULL CHECK (valor_aplicado > 0)
+);
+CREATE INDEX IF NOT EXISTS idx_venta_creditos_aplicados_venta ON venta_creditos_aplicados(venta_id);
 
 -- Siembra base de colores reutilizables (independiente del seed de datos de ejemplo).
 INSERT OR IGNORE INTO colores (nombre, slug, hex_referencia) VALUES

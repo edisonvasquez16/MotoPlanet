@@ -9,13 +9,15 @@ const ORDENES = {
 
 const SUBCONSULTA_VIGENTE = `EXISTS (
   SELECT 1 FROM producto_promocion pp JOIN promociones pr ON pr.id = pp.promocion_id
-  WHERE pp.producto_id = p.id AND pr.activa = 1 AND ? BETWEEN pr.fecha_inicio AND pr.fecha_fin)`;
+  WHERE pp.producto_id = p.id AND pr.activa = 1 AND pr.estado = 'ACTIVA' AND ? BETWEEN pr.fecha_inicio AND pr.fecha_fin)`;
 
 // Precio efectivo en SQL (misma fórmula que shared/precios.js); requiere 1 parámetro: hoy
-const PRECIO_EFECTIVO = `(CASE WHEN p.precio IS NULL THEN NULL ELSE COALESCE((
-  SELECT MAX(0, MIN(CASE pr.tipo WHEN 'porcentaje' THEN CAST(ROUND(p.precio * (1 - pr.valor / 100.0)) AS INTEGER) ELSE pr.valor END))
+// Solo promociones con estado = 'ACTIVA' afectan el precio público (una promoción pendiente
+// de autorización por pérdida NO debe impactar el precio mostrado al público).
+const PRECIO_EFECTIVO = `(CASE WHEN p.precio_venta IS NULL THEN NULL ELSE COALESCE((
+  SELECT MAX(0, MIN(CASE pr.tipo WHEN 'porcentaje' THEN CAST(ROUND(p.precio_venta * (1 - pr.valor / 100.0)) AS INTEGER) ELSE pr.valor END))
   FROM producto_promocion pp JOIN promociones pr ON pr.id = pp.promocion_id
-  WHERE pp.producto_id = p.id AND pr.activa = 1 AND ? BETWEEN pr.fecha_inicio AND pr.fecha_fin), p.precio) END)`;
+  WHERE pp.producto_id = p.id AND pr.activa = 1 AND pr.estado = 'ACTIVA' AND ? BETWEEN pr.fecha_inicio AND pr.fecha_fin), p.precio_venta) END)`;
 
 // Existencias totales del producto (suma de inventario en los 3 niveles posibles: producto directo,
 // color sin tallas, o variantes color+talla; el CHECK de `inventario` impide que una fila tenga más de
@@ -27,7 +29,7 @@ const EXISTENCIAS_PRODUCTO = `(
   COALESCE((SELECT SUM(i.cantidad) FROM inventario i JOIN producto_variantes v ON v.id = i.producto_variante_id
             JOIN producto_colores pc ON pc.id = v.producto_color_id WHERE pc.producto_id = p.id), 0)
 )`;
-const DISPONIBLE_PRODUCTO = `(CASE WHEN ${EXISTENCIAS_PRODUCTO} > 0 THEN 1 ELSE 0 END)`;
+const DISPONIBLE_PRODUCTO = `(CASE WHEN p.es_servicio = 1 THEN 1 WHEN ${EXISTENCIAS_PRODUCTO} > 0 THEN 1 ELSE 0 END)`;
 
 // Existencias de una variante puntual (color + talla): solo su propio inventario por sede.
 const EXISTENCIAS_VARIANTE = `COALESCE((SELECT SUM(i.cantidad) FROM inventario i WHERE i.producto_variante_id = v.id), 0)`;
@@ -36,7 +38,7 @@ const placeholders = (n) => Array(n).fill('?').join(',');
 
 // `contexto`: solo categoría/promoción/búsqueda (para facetas); si no, todos los filtros
 const construirFiltros = (f, soloContexto = false) => {
-  const { categoriaSlug, subcategoriaSlug, q, destacado, enPromocion, hoy, marcas, tallas, slugs, disponible, precioMin, precioMax, modeloMoto, modeloCasco } = f;
+  const { categoriaSlug, subcategoriaSlug, q, destacado, enPromocion, hoy, marcas, tallas, slugs, disponible, precioMin, precioMax } = f;
   const condiciones = ['p.activo = 1', 'c.activa = 1'];
   const params = [];
   if (categoriaSlug) { condiciones.push('c.slug = ?'); params.push(categoriaSlug); }
@@ -57,16 +59,6 @@ const construirFiltros = (f, soloContexto = false) => {
       WHERE pc.producto_id = p.id AND v.activa = 1 AND v.talla IN (${placeholders(tallas.length)}))`);
     params.push(...tallas);
   }
-  if (modeloMoto) {
-    condiciones.push(`EXISTS (SELECT 1 FROM producto_compatibilidad_moto cm JOIN modelos_moto mm ON mm.id = cm.modelo_moto_id
-      WHERE cm.producto_id = p.id AND mm.slug = ?)`);
-    params.push(modeloMoto);
-  }
-  if (modeloCasco) {
-    condiciones.push(`EXISTS (SELECT 1 FROM producto_compatibilidad_casco cc JOIN modelos_casco mc ON mc.id = cc.modelo_casco_id
-      WHERE cc.producto_id = p.id AND mc.slug = ?)`);
-    params.push(modeloCasco);
-  }
   if (slugs?.length) { condiciones.push(`p.slug IN (${placeholders(slugs.length)})`); params.push(...slugs); }
   if (disponible !== undefined) { condiciones.push(`${DISPONIBLE_PRODUCTO} = ?`); params.push(disponible ? 1 : 0); }
   if (precioMin !== undefined) { condiciones.push(`${PRECIO_EFECTIVO} >= ?`); params.push(hoy, precioMin); }
@@ -82,8 +74,8 @@ const contar = async (filtros) => {
   return fila.total;
 };
 
-const COLUMNAS = `p.id, p.slug, p.nombre, p.referencia, p.descripcion, p.precio, ${DISPONIBLE_PRODUCTO} AS disponible,
-  ${EXISTENCIAS_PRODUCTO} AS existencias, p.destacado, p.creado_en, p.guia_tallas_id,
+const COLUMNAS = `p.id, p.slug, p.nombre, p.referencia, p.descripcion, p.precio_venta, ${DISPONIBLE_PRODUCTO} AS disponible,
+  ${EXISTENCIAS_PRODUCTO} AS existencias, p.destacado, p.creado_en, p.guia_tallas_id, p.es_servicio,
   c.slug AS categoria_slug, c.nombre AS categoria_nombre,
   (SELECT s.slug FROM subcategorias s WHERE s.id = p.subcategoria_id AND s.activa = 1) AS subcategoria_slug,
   (SELECT s.nombre FROM subcategorias s WHERE s.id = p.subcategoria_id AND s.activa = 1) AS subcategoria_nombre,
@@ -112,7 +104,7 @@ const variantesDe = (ids) => {
   return listar(
     `SELECT v.id, pc.producto_id, v.producto_color_id, pc.color_id, co.slug AS color_slug, co.nombre AS color_nombre,
             co.hex_referencia AS color_hex, pc.referencia AS color_referencia,
-            v.talla, v.precio, v.orden,
+            v.talla, v.precio_venta, v.orden,
             ${EXISTENCIAS_VARIANTE} AS existencias,
             (CASE WHEN ${EXISTENCIAS_VARIANTE} > 0 THEN 1 ELSE 0 END) AS disponible
      FROM producto_variantes v
@@ -169,7 +161,7 @@ const promocionesVigentesDe = (ids, hoy) => {
   return listar(
     `SELECT pp.producto_id, pr.id, pr.titulo, pr.tipo, pr.valor, pr.condiciones, pr.fecha_fin
      FROM producto_promocion pp JOIN promociones pr ON pr.id = pp.promocion_id
-     WHERE pp.producto_id IN (${ids.map(() => '?').join(',')}) AND pr.activa = 1 AND ? BETWEEN pr.fecha_inicio AND pr.fecha_fin`,
+     WHERE pp.producto_id IN (${ids.map(() => '?').join(',')}) AND pr.activa = 1 AND pr.estado = 'ACTIVA' AND ? BETWEEN pr.fecha_inicio AND pr.fecha_fin`,
     [...ids, hoy]);
 };
 

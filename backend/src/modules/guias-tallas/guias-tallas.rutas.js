@@ -3,8 +3,12 @@ const { ejecutar, obtener, listar } = require('../../infra/db/conexion');
 const { idValido } = require('../admin/crud');
 const { textoRequerido, textoOpcional, bandera, validacion } = require('../../shared/validacion');
 const { noEncontrado } = require('../../shared/errores');
+const { requerirRol } = require('../admin/sesion');
 
 const router = Router();
+// Montado en admin.rutas.js con lectura abierta a vendedor; la escritura sigue restringida
+// localmente a administrador (el vendedor solo necesita consultar tallas para el POS).
+const soloAdminCatalogo = requerirRol('administrador');
 
 const validarFilas = (filas) => {
   if (!Array.isArray(filas) || filas.length > 30) throw validacion('filas debe ser una lista de máximo 30 elementos');
@@ -79,7 +83,7 @@ const normalizar = async (b, actual) => {
 
 const COLUMNAS = ['marca_id', 'nombre', 'categoria_id', 'unidad', 'activa'];
 
-router.post('/', async (req, res, next) => {
+router.post('/', soloAdminCatalogo, async (req, res, next) => {
   try {
     const datos = await normalizar(req.body || {}, null);
     const r = await ejecutar(
@@ -90,7 +94,7 @@ router.post('/', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.put('/:id', async (req, res, next) => {
+router.put('/:id', soloAdminCatalogo, async (req, res, next) => {
   try {
     const id = idValido(req.params.id);
     const actual = await obtener('SELECT * FROM guias_tallas WHERE id = ?', [id]);
@@ -103,7 +107,7 @@ router.put('/:id', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.delete('/:id', async (req, res, next) => {
+router.delete('/:id', soloAdminCatalogo, async (req, res, next) => {
   try {
     const r = await ejecutar('DELETE FROM guias_tallas WHERE id = ?', [idValido(req.params.id)]);
     if (!r.cambios) throw noEncontrado();

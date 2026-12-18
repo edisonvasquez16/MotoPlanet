@@ -1,5 +1,5 @@
 const bcrypt = require('bcrypt');
-const { ejecutar, obtener, cerrar } = require('./conexion');
+const { ejecutar, obtener, listar, cerrar } = require('./conexion');
 const { iniciarEsquema } = require('./iniciar');
 const datos = require('./datos-semilla');
 const { adminInicial } = require('../../config/entorno');
@@ -22,18 +22,55 @@ async function sembrar() {
         [m.nombre, m.slug, m.tipos]
       );
     }
+    // Subcategorías anidadas bajo cada categoría (idempotente: busca por categoria_id + slug
+    // antes de insertar, respetando el índice único idx_subcategorias_slug del esquema).
+    if (datos.subcategorias) {
+      for (const s of datos.subcategorias) {
+        const existente = await obtener(
+          `SELECT id FROM subcategorias WHERE categoria_id = (SELECT id FROM categorias WHERE slug = ?) AND slug = ?`,
+          [s.categoria, s.slug]
+        );
+        if (existente) {
+          await ejecutar(
+            'UPDATE subcategorias SET nombre = ?, descripcion = ?, orden = ? WHERE id = ?',
+            [s.nombre, s.descripcion ?? null, s.orden, existente.id]
+          );
+        } else {
+          await ejecutar(
+            `INSERT INTO subcategorias (categoria_id, nombre, slug, descripcion, orden)
+             VALUES ((SELECT id FROM categorias WHERE slug = ?), ?, ?, ?, ?)`,
+            [s.categoria, s.nombre, s.slug, s.descripcion ?? null, s.orden]
+          );
+        }
+      }
+    }
+    // Colores reutilizables adicionales a los sembrados en esquema.sql (idempotente).
+    if (datos.coloresAdicionales) {
+      for (const c of datos.coloresAdicionales) {
+        await ejecutar(
+          'INSERT OR IGNORE INTO colores (nombre, slug, hex_referencia) VALUES (?, ?, ?)',
+          [c.nombre, c.slug, c.hex ?? null]
+        );
+      }
+    }
     for (const p of datos.productos) {
       // La referencia vive a nivel de color (tabla producto_colores, ver esquema.sql);
       // `productos` ya no recibe `referencia` directamente desde el seed.
+      // `subcategoria_id` se resuelve por categoria_id + slug de subcategoría (si viene en p.subcategoria).
       await ejecutar(
-        `INSERT INTO productos (categoria_id, nombre, slug, descripcion, precio, destacado, marca_id, creado_en)
-         VALUES ((SELECT id FROM categorias WHERE slug = ?), ?, ?, ?, ?, ?,
-                 (SELECT id FROM marcas WHERE slug = ?), datetime('now', ?))
+        `INSERT INTO productos (categoria_id, subcategoria_id, nombre, slug, descripcion, precio_venta, precio_costo, destacado, marca_id, es_servicio, creado_en)
+         VALUES ((SELECT id FROM categorias WHERE slug = ?),
+                 (SELECT s.id FROM subcategorias s WHERE s.categoria_id = (SELECT id FROM categorias WHERE slug = ?) AND s.slug = ?),
+                 ?, ?, ?, ?, ?, ?,
+                 (SELECT id FROM marcas WHERE slug = ?), ?, datetime('now', ?))
          ON CONFLICT(slug) DO UPDATE SET nombre = excluded.nombre, descripcion = excluded.descripcion,
-           precio = excluded.precio, destacado = excluded.destacado,
-           marca_id = COALESCE(productos.marca_id, excluded.marca_id), creado_en = excluded.creado_en`,
-        [p.categoria, p.nombre, p.slug, p.descripcion, p.precio, p.destacado, p.marca, `-${p.diasAtras} days`]
+           precio_venta = excluded.precio_venta, precio_costo = excluded.precio_costo, destacado = excluded.destacado,
+           marca_id = COALESCE(productos.marca_id, excluded.marca_id), es_servicio = excluded.es_servicio,
+           subcategoria_id = COALESCE(productos.subcategoria_id, excluded.subcategoria_id), creado_en = excluded.creado_en`,
+        [p.categoria, p.categoria, p.subcategoria ?? null, p.nombre, p.slug, p.descripcion, p.precio, p.precioCosto, p.destacado, p.marca, p.esServicio ? 1 : 0, `-${p.diasAtras} days`]
       );
+      // Un producto "servicio" no maneja colores/tallas/variantes ni inventario.
+      if (p.esServicio) continue;
       // Solo crea colores/variantes faltantes; no pisa precio/disponibilidad/referencia editados desde el panel
       for (const col of p.colores) {
         await ejecutar(
@@ -43,22 +80,23 @@ async function sembrar() {
         );
         for (const [i, v] of col.variantes.entries()) {
           await ejecutar(
-            `INSERT OR IGNORE INTO producto_variantes (producto_color_id, talla, precio, orden)
+            `INSERT OR IGNORE INTO producto_variantes (producto_color_id, talla, precio_venta, precio_costo, orden)
              VALUES ((SELECT id FROM producto_colores WHERE producto_id = (SELECT id FROM productos WHERE slug = ?)
-                      AND color_id = (SELECT id FROM colores WHERE slug = ?)), ?, ?, ?)`,
-            [p.slug, col.color, v.talla, v.precio ?? null, i]
+                      AND color_id = (SELECT id FROM colores WHERE slug = ?)), ?, ?, ?, ?)`,
+            [p.slug, col.color, v.talla, v.precio ?? null, v.precioCosto ?? null, i]
           );
         }
       }
     }
     for (const pr of datos.promociones) {
       await ejecutar(
-        `INSERT INTO promociones (titulo, descripcion, tipo, valor, condiciones, fecha_inicio, fecha_fin, destacada)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO promociones (titulo, descripcion, tipo, valor, condiciones, fecha_inicio, fecha_fin, destacada, estado, requiere_autorizacion)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(titulo) DO UPDATE SET descripcion = excluded.descripcion, tipo = excluded.tipo, valor = excluded.valor,
            condiciones = excluded.condiciones, fecha_inicio = excluded.fecha_inicio, fecha_fin = excluded.fecha_fin,
-           destacada = excluded.destacada`,
-        [pr.titulo, pr.descripcion, pr.tipo, pr.valor, pr.condiciones, pr.fecha_inicio, pr.fecha_fin, pr.destacada]
+           destacada = excluded.destacada, estado = excluded.estado, requiere_autorizacion = excluded.requiere_autorizacion`,
+        [pr.titulo, pr.descripcion, pr.tipo, pr.valor, pr.condiciones, pr.fecha_inicio, pr.fecha_fin, pr.destacada,
+          pr.estado ?? 'ACTIVA', pr.requiere_autorizacion ?? 0]
       );
       for (const slug of pr.productos) {
         await ejecutar(
@@ -84,6 +122,22 @@ async function sembrar() {
     );
     for (const rol of datos.roles) {
       await ejecutar('INSERT OR IGNORE INTO roles (nombre) VALUES (?)', [rol]);
+    }
+    for (const mp of datos.mediosPago) {
+      await ejecutar('INSERT OR IGNORE INTO medios_pago (nombre, activo, requiere_referencia, afecta_efectivo) VALUES (?, 1, ?, ?)', [mp.nombre, mp.requiereReferencia, mp.afectaEfectivo]);
+      // INSERT OR IGNORE no actualiza filas ya existentes: si la base venía de una siembra previa
+      // (antes de agregar requiere_referencia/afecta_efectivo), estos UPDATE idempotentes ajustan
+      // los 3 medios de pago semilla conocidos sin afectar medios de pago creados luego desde el
+      // panel de admin.
+      await ejecutar('UPDATE medios_pago SET requiere_referencia = ? WHERE nombre = ?', [mp.requiereReferencia, mp.nombre]);
+      await ejecutar('UPDATE medios_pago SET afecta_efectivo = ? WHERE nombre = ?', [mp.afectaEfectivo, mp.nombre]);
+    }
+    // Contador de comprobante inicial para cada sede ya sembrada.
+    const sedes = await listar('SELECT id FROM sedes');
+    for (const s of sedes) {
+      await ejecutar('INSERT OR IGNORE INTO contadores_comprobante (sede_id, ultimo_numero) VALUES (?, 0)', [s.id]);
+      // Caja principal por sede (idempotente: UNIQUE(sede_id, nombre)).
+      await ejecutar('INSERT OR IGNORE INTO cajas (sede_id, nombre) VALUES (?, ?)', [s.id, 'Caja principal']);
     }
     if (adminInicial.email && adminInicial.password) {
       const hash = await bcrypt.hash(adminInicial.password, 12);
@@ -138,46 +192,6 @@ async function sembrar() {
          WHERE slug = ? AND guia_tallas_id IS NULL`,
         [marcaGuia, categoriaGuia, p.slug]
       );
-    }
-
-    // Modelos de moto/casco de ejemplo.
-    for (const m of datos.modelosMoto) {
-      await ejecutar(
-        `INSERT INTO modelos_moto (marca_id, nombre, slug, anio_inicio, anio_fin)
-         VALUES ((SELECT id FROM marcas WHERE slug = ?), ?, ?, ?, ?)
-         ON CONFLICT(marca_id, nombre) DO UPDATE SET anio_inicio = excluded.anio_inicio, anio_fin = excluded.anio_fin`,
-        [m.marca, m.nombre, m.slug, m.anio_inicio, m.anio_fin]
-      );
-    }
-    for (const m of datos.modelosCasco) {
-      await ejecutar(
-        `INSERT INTO modelos_casco (marca_id, nombre, slug)
-         VALUES ((SELECT id FROM marcas WHERE slug = ?), ?, ?)
-         ON CONFLICT(marca_id, nombre) DO NOTHING`,
-        [m.marca, m.nombre, m.slug]
-      );
-    }
-
-    // Compatibilidades de ejemplo (van tras sembrar modelos_moto/modelos_casco para que ya existan).
-    for (const p of datos.productos) {
-      for (const clave of p.compatibilidadMoto) {
-        const [marcaModelo, slugModelo] = clave.split(':');
-        await ejecutar(
-          `INSERT OR IGNORE INTO producto_compatibilidad_moto (producto_id, modelo_moto_id)
-           VALUES ((SELECT id FROM productos WHERE slug = ?),
-                   (SELECT id FROM modelos_moto WHERE marca_id = (SELECT id FROM marcas WHERE slug = ?) AND slug = ?))`,
-          [p.slug, marcaModelo, slugModelo]
-        );
-      }
-      for (const clave of p.compatibilidadCasco) {
-        const [marcaModelo, slugModelo] = clave.split(':');
-        await ejecutar(
-          `INSERT OR IGNORE INTO producto_compatibilidad_casco (producto_id, modelo_casco_id)
-           VALUES ((SELECT id FROM productos WHERE slug = ?),
-                   (SELECT id FROM modelos_casco WHERE marca_id = (SELECT id FROM marcas WHERE slug = ?) AND slug = ?))`,
-          [p.slug, marcaModelo, slugModelo]
-        );
-      }
     }
 
     // Inventario inicial repartido entre sedes (idempotente: no inserta si ya existe el registro
@@ -252,13 +266,13 @@ async function sembrar() {
         );
         for (const it of c.venta.items) {
           await ejecutar(
-            `INSERT INTO venta_items (venta_id, producto_id, producto_color_id, producto_variante_id, cantidad, precio_unitario)
+            `INSERT INTO venta_items (venta_id, producto_id, producto_color_id, producto_variante_id, cantidad, precio_unitario, costo_unitario)
              VALUES (?, (SELECT id FROM productos WHERE slug = ?),
                      (SELECT id FROM producto_colores WHERE producto_id = (SELECT id FROM productos WHERE slug = ?) AND color_id = (SELECT id FROM colores WHERE slug = ?)),
                      (SELECT v.id FROM producto_variantes v JOIN producto_colores pc ON pc.id = v.producto_color_id
                       WHERE pc.producto_id = (SELECT id FROM productos WHERE slug = ?) AND pc.color_id = (SELECT id FROM colores WHERE slug = ?) AND v.talla = ?),
-                     ?, ?)`,
-            [ventaId, it.producto, it.producto, it.color, it.producto, it.color, it.talla, it.cantidad, it.precio_unitario]
+                     ?, ?, ?)`,
+            [ventaId, it.producto, it.producto, it.color, it.producto, it.color, it.talla, it.cantidad, it.precio_unitario, it.costo_unitario ?? null]
           );
           // Descuenta el inventario de la sede de la venta (parte del dato de ejemplo del seed;
           // la automatización real del flujo "confirmar venta" la implementará el módulo `ventas`).
@@ -296,8 +310,7 @@ if (require.main === module) {
         (SELECT COUNT(*) FROM productos) AS productos, (SELECT COUNT(*) FROM categorias) AS categorias,
         (SELECT COUNT(*) FROM marcas) AS marcas, (SELECT COUNT(*) FROM producto_colores) AS colores_producto,
         (SELECT COUNT(*) FROM producto_variantes) AS variantes, (SELECT COUNT(*) FROM producto_promocion) AS promo_prod,
-        (SELECT COUNT(*) FROM guias_tallas) AS guias_tallas, (SELECT COUNT(*) FROM modelos_moto) AS modelos_moto,
-        (SELECT COUNT(*) FROM modelos_casco) AS modelos_casco, (SELECT COUNT(*) FROM inventario) AS inventario,
+        (SELECT COUNT(*) FROM guias_tallas) AS guias_tallas, (SELECT COUNT(*) FROM inventario) AS inventario,
         (SELECT COUNT(*) FROM contactos) AS contactos, (SELECT COUNT(*) FROM ventas) AS ventas`);
       console.log('Seed completado:', r);
       await cerrar();

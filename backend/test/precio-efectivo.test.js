@@ -24,11 +24,11 @@ test.after(async () => {
 test('precio efectivo SQL coincide con la fórmula compartida', async () => {
   await sembrar(); // migra y siembra la BD temporal
   const hoy = hoyIso();
-  const filas = await listar(`SELECT p.id, p.precio, ${repo.PRECIO_EFECTIVO} AS efectivo FROM productos p`, [hoy]);
+  const filas = await listar(`SELECT p.id, p.precio_venta, ${repo.PRECIO_EFECTIVO} AS efectivo FROM productos p`, [hoy]);
   assert.ok(filas.length > 0);
   for (const f of filas) {
     const promos = await repo.promocionesVigentesDe([f.id], hoy);
-    const esperado = f.precio == null ? null : (calcularPrecioConDescuento(f.precio, promos) ?? f.precio);
+    const esperado = f.precio_venta == null ? null : (calcularPrecioConDescuento(f.precio_venta, promos) ?? f.precio_venta);
     assert.strictEqual(f.efectivo, esperado, `producto ${f.id}`);
   }
 });

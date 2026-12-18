@@ -5,6 +5,7 @@ import {
 } from '@mui/material'
 import EditIcon from '@mui/icons-material/Edit'
 import DeleteIcon from '@mui/icons-material/Delete'
+import VisibilityIcon from '@mui/icons-material/Visibility'
 import useDatos from '../../shared/useDatos'
 import { Estado } from '../../shared/Estados'
 import { moduloPorRuta } from './metadatosModulos'
@@ -12,12 +13,17 @@ import EncabezadoModulo from './ui/EncabezadoModulo'
 import ConfirmarDialogo from './ui/ConfirmarDialogo'
 import { useAviso } from './ui/useAviso'
 import { listarRecurso, crearRecurso, actualizarRecurso, eliminarRecurso } from './servicioAdmin'
+import { useSesion } from './useSesion'
 
 const normalizarTexto = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const textoALista = (v) => (Array.isArray(v) ? v : String(v ?? '').split(',')).map((x) => String(x).trim()).filter(Boolean)
 
 // Campos: { nombre, etiqueta, tipo: texto|numero|fecha|booleano|select|multilinea, opciones?, requerido?, enTabla? }
 export default function TablaCrud({ recurso, titulo, campos, valoresIniciales = {}, extra, preparar, alGuardar, opcionesExtra, validar, confirmarGuardar }) {
+  const { usuario } = useSesion() ?? {}
+  // El vendedor puede consultar (GET ya permitido por el backend) pero nunca crear/editar/eliminar;
+  // se oculta la UI de escritura para no ofrecer acciones que el backend rechazaría con 403.
+  const soloLectura = usuario?.rol === 'vendedor'
   const { datos, cargando, error, recargar } = useDatos((s) => listarRecurso(recurso, s), [recurso])
   const [editando, setEditando] = useState(null)
   const [formulario, setFormulario] = useState({})
@@ -63,12 +69,12 @@ export default function TablaCrud({ recurso, titulo, campos, valoresIniciales = 
           .map(({ id, colorId, referencia, orden, activo, variantes }) => ({
             id, colorId: Number(colorId), referencia: referencia || null, orden: orden ?? 0, activo: activo ?? 1,
             variantes: (variantes ?? []).filter((v) => String(v.talla ?? '').trim())
-              .map(({ talla, precio }) => ({ talla, precio: precio ?? null })),
+              .map(({ talla, precioCosto, precioVenta }) => ({ talla, precioCosto: precioCosto ?? null, precioVenta: precioVenta ?? null })),
           }))
       } else if (Array.isArray(formulario.variantes)) {
         cuerpo.variantes = formulario.variantes
           .filter((v) => String(v.talla ?? '').trim())
-          .map(({ talla, precio }) => ({ talla, precio: precio ?? null }))
+          .map(({ talla, precioCosto, precioVenta }) => ({ talla, precioCosto: precioCosto ?? null, precioVenta: precioVenta ?? null }))
       }
       if (Array.isArray(formulario.filas)) {
         cuerpo.filas = formulario.filas
@@ -136,14 +142,14 @@ export default function TablaCrud({ recurso, titulo, campos, valoresIniciales = 
   return (
     <Box>
       <EncabezadoModulo icono={modulo?.icono} titulo={titulo} descripcion={modulo?.descripcion}>
-        <Button variant="contained" color="accent" onClick={() => abrir(null)}>Nuevo</Button>
+        {!soloLectura && <Button variant="contained" color="accent" onClick={() => abrir(null)}>Nuevo</Button>}
       </EncabezadoModulo>
       <Estado cargando={cargando} error={error} onReintentar={recargar} vacio={!filas.length} textoVacio="Aún no hay registros.">
         <TableContainer component={Paper} variant="outlined">
           <Table size="small">
             <TableHead>
               <TableRow>
-                {campos.filter((c) => c.enTabla).map((c) => <TableCell key={c.nombre} sx={{ bgcolor: 'surfaceVariant.main', fontWeight: 700 }}>{c.etiqueta}</TableCell>)}
+                {campos.filter((c) => c.enTabla).map((c) => <TableCell key={c.nombre} sx={{ bgcolor: 'surfaceVariant.main', fontWeight: 700, ...(c.anchoTabla ? { width: c.anchoTabla } : {}) }}>{c.etiqueta}</TableCell>)}
                 <TableCell align="right" sx={{ bgcolor: 'surfaceVariant.main', fontWeight: 700 }}>Acciones</TableCell>
               </TableRow>
               <TableRow>
@@ -177,10 +183,16 @@ export default function TablaCrud({ recurso, titulo, campos, valoresIniciales = 
               {!filasPagina.length && <TableRow><TableCell colSpan={columnas.length + 1} align="center" sx={{ py: 4, color: 'text.secondary' }}>Ningún registro coincide con los filtros.</TableCell></TableRow>}
               {filasPagina.map((f) => (
                 <TableRow key={f.id} hover>
-                  {campos.filter((c) => c.enTabla).map((c) => <TableCell key={c.nombre}>{valorCelda(f, c)}</TableCell>)}
-                  <TableCell align="right">
-                    <Tooltip title="Editar"><IconButton size="small" aria-label="Editar" onClick={() => abrir(f)}><EditIcon fontSize="small" /></IconButton></Tooltip>
-                    {!opcionesExtra?.sinEliminar && <Tooltip title="Eliminar"><IconButton size="small" aria-label="Eliminar" onClick={() => borrar(f)}><DeleteIcon fontSize="small" /></IconButton></Tooltip>}
+                  {campos.filter((c) => c.enTabla).map((c) => <TableCell key={c.nombre} sx={c.anchoTabla ? { width: c.anchoTabla } : undefined}>{valorCelda(f, c)}</TableCell>)}
+                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                    {soloLectura ? (
+                      <Tooltip title="Ver"><IconButton size="small" aria-label="Ver" onClick={() => abrir(f)}><VisibilityIcon fontSize="small" /></IconButton></Tooltip>
+                    ) : (
+                      <>
+                        <Tooltip title="Editar"><IconButton size="small" aria-label="Editar" onClick={() => abrir(f)}><EditIcon fontSize="small" /></IconButton></Tooltip>
+                        {!opcionesExtra?.sinEliminar && <Tooltip title="Eliminar"><IconButton size="small" aria-label="Eliminar" onClick={() => borrar(f)}><DeleteIcon fontSize="small" /></IconButton></Tooltip>}
+                      </>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -195,7 +207,7 @@ export default function TablaCrud({ recurso, titulo, campos, valoresIniciales = 
         </TableContainer>
       </Estado>
       <Dialog open={!!editando} onClose={() => setEditando(null)} fullWidth maxWidth="md" component="form" onSubmit={guardar}>
-        <DialogTitle>{editando?.id ? 'Editar' : 'Nuevo'} · {titulo}</DialogTitle>
+        <DialogTitle>{soloLectura ? 'Ver' : (editando?.id ? 'Editar' : 'Nuevo')} · {titulo}</DialogTitle>
         <DialogContent dividers>
           {errorForm && <Alert severity="error" role="alert" sx={{ mb: 2 }}>{errorForm}</Alert>}
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
@@ -204,7 +216,7 @@ export default function TablaCrud({ recurso, titulo, campos, valoresIniciales = 
             const valor = formulario[c.nombre] ?? ''
             const cambiar = (v) => setFormulario((f) => (c.alCambiar ? c.alCambiar(f, v) : { ...f, [c.nombre]: v }))
             const opciones = c.opcionesDe ? c.opcionesDe(formulario) : c.opciones
-            const deshabilitado = c.deshabilitadoSi?.(formulario) ?? false
+            const deshabilitado = soloLectura || (c.deshabilitadoSi?.(formulario) ?? false)
             if (c.tipo === 'lista') {
               return (
                 <Box key={c.nombre} sx={{ flex: '1 1 100%' }}>
@@ -221,13 +233,14 @@ export default function TablaCrud({ recurso, titulo, campos, valoresIniciales = 
             }
             if (c.tipo === 'booleano') {
               return <FormControlLabel key={c.nombre} sx={{ display: 'block', flex: '1 1 100%' }} label={c.etiqueta}
-                control={<Switch checked={!!formulario[c.nombre]} onChange={(e) => cambiar(e.target.checked ? 1 : 0)} />} />
+                control={<Switch checked={!!formulario[c.nombre]} disabled={soloLectura} onChange={(e) => cambiar(e.target.checked ? 1 : 0)} />} />
             }
             return (
               <TextField
                 key={c.nombre} label={c.etiqueta} value={valor} onChange={(e) => cambiar(e.target.value)}
                 select={c.tipo === 'select'} multiline={c.tipo === 'multilinea'} minRows={c.tipo === 'multilinea' ? 3 : undefined}
                 type={c.tipo === 'numero' ? 'number' : c.tipo === 'fecha' ? 'date' : c.tipo === 'password' ? 'password' : 'text'}
+                placeholder={c.placeholder}
                 slotProps={c.tipo === 'fecha' ? { inputLabel: { shrink: true } } : c.tipo === 'select' ? { select: { MenuProps: { slotProps: { paper: { sx: { maxHeight: 240 } } } } } } : undefined}
                 required={c.requerido} disabled={deshabilitado} margin="dense" helperText={c.ayuda}
                 sx={{ flex: c.tipo === 'multilinea' ? '1 1 100%' : '1 1 260px' }}
@@ -238,11 +251,11 @@ export default function TablaCrud({ recurso, titulo, campos, valoresIniciales = 
             )
           })}
           </Box>
-          {extra && extra({ formulario, setFormulario, editando })}
+          {extra && extra({ formulario, setFormulario, editando, soloLectura })}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setEditando(null)}>Cancelar</Button>
-          <Button type="submit" variant="contained" disabled={guardando}>{guardando ? 'Guardando…' : 'Guardar'}</Button>
+          <Button onClick={() => setEditando(null)}>{soloLectura ? 'Cerrar' : 'Cancelar'}</Button>
+          {!soloLectura && <Button type="submit" variant="contained" disabled={guardando}>{guardando ? 'Guardando…' : 'Guardar'}</Button>}
         </DialogActions>
       </Dialog>
       <ConfirmarDialogo

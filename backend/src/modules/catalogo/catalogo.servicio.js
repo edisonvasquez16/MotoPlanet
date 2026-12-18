@@ -44,21 +44,23 @@ const armarProductos = async (filas, hoy) => {
     // Aplanado de todas las variantes de todos los colores (compatibilidad retro para consumidores
     // que no distinguen color, ej. filtros de talla ya existentes).
     const todasVariantes = coloresProducto.flatMap((c) => c.variantes);
+    const esServicio = Boolean(f.es_servicio);
     return {
       id: f.id, slug: f.slug, nombre: f.nombre, referencia: f.referencia, descripcion: f.descripcion,
       marca: f.marca_slug ? { slug: f.marca_slug, nombre: f.marca_nombre } : null,
-      tallas: [...new Set(todasVariantes.map((v) => v.talla))],
-      requiereTalla: todasVariantes.length > 0,
-      variantes: todasVariantes,
-      colores: coloresProducto,
-      tieneColores,
+      tallas: esServicio ? [] : [...new Set(todasVariantes.map((v) => v.talla))],
+      requiereTalla: esServicio ? false : todasVariantes.length > 0,
+      variantes: esServicio ? [] : todasVariantes,
+      colores: esServicio ? [] : coloresProducto,
+      tieneColores: esServicio ? false : tieneColores,
+      esServicio,
       esNuevo: Date.parse(`${f.creado_en.replace(' ', 'T')}Z`) >= limiteNuevo,
       categoria: { slug: f.categoria_slug, nombre: f.categoria_nombre },
       subcategoria: f.subcategoria_slug ? { slug: f.subcategoria_slug, nombre: f.subcategoria_nombre } : null,
-      precio: f.precio,
-      precioConDescuento: calcularPrecioConDescuento(f.precio, promociones),
+      precio: f.precio_venta,
+      precioConDescuento: calcularPrecioConDescuento(f.precio_venta, promociones),
       disponible: Boolean(f.disponible),
-      existencias: f.existencias,
+      existencias: esServicio ? null : f.existencias,
       destacado: Boolean(f.destacado),
       imagenes: imagenesProducto,
       promociones,
@@ -69,7 +71,7 @@ const armarProductos = async (filas, hoy) => {
 // Variante: precio NULL hereda el del producto; disponibilidad/existencias son propias de la variante
 // (cada variante tiene su propio inventario por sede, ver EXISTENCIAS_VARIANTE)
 const armarVariante = (v, producto, promociones) => {
-  const precio = v.precio ?? producto.precio;
+  const precio = v.precio_venta ?? producto.precio_venta;
   return {
     id: v.id, productoColorId: v.producto_color_id, colorId: v.color_id, talla: v.talla, precio,
     precioConDescuento: calcularPrecioConDescuento(precio, promociones),
@@ -112,8 +114,6 @@ const consultar = async (query) => {
     slugs: lista(query.slugs, 'slugs', { max: 50, largo: 30 }),
     disponible: aBooleano(query.disponible, 'disponible'),
     precioMin, precioMax,
-    modeloMoto: typeof query.modeloMoto === 'string' ? query.modeloMoto.trim().slice(0, 80) || undefined : undefined,
-    modeloCasco: typeof query.modeloCasco === 'string' ? query.modeloCasco.trim().slice(0, 80) || undefined : undefined,
   };
   const total = await repo.contar(filtros);
   const filas = await repo.listarProductos(filtros, { limite, desplazamiento: (pagina - 1) * limite, orden });

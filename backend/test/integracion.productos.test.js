@@ -46,10 +46,10 @@ test('crea un producto completo con colores y variantes, y GET posterior confirm
     categoria_id: categoriaId,
     subcategoria_id: subcategoriaId,
     nombre: 'Chaqueta De Prueba Integración',
-    precio: 250000,
+    precio_venta: 250000,
     colores: [
-      { colorId: colorRojoId, referencia: 'REF-ROJO', variantes: [{ talla: 'M', precio: 250000 }, { talla: 'L', precio: 260000 }] },
-      { colorId: colorAzulId, variantes: [{ talla: 'M', precio: 250000 }] },
+      { colorId: colorRojoId, referencia: 'REF-ROJO', variantes: [{ talla: 'M', precioVenta: 250000 }, { talla: 'L', precioVenta: 260000 }] },
+      { colorId: colorAzulId, variantes: [{ talla: 'M', precioVenta: 250000 }] },
     ],
   };
   const crear = await cliente.post('/api/admin/productos', cuerpo);
@@ -65,8 +65,8 @@ test('crea un producto completo con colores y variantes, y GET posterior confirm
   const rojo = obtenido.json.datos.colores.find((c) => c.colorId === colorRojoId);
   assert.strictEqual(rojo.referencia, 'REF-ROJO');
   assert.strictEqual(rojo.variantes.length, 2);
-  assert.ok(rojo.variantes.some((v) => v.talla === 'M' && v.precio === 250000));
-  assert.ok(rojo.variantes.some((v) => v.talla === 'L' && v.precio === 260000));
+  assert.ok(rojo.variantes.some((v) => v.talla === 'M' && v.precioVenta === 250000));
+  assert.ok(rojo.variantes.some((v) => v.talla === 'L' && v.precioVenta === 260000));
 
   // Releer directo de la BD: comprueba que las filas de producto_colores/producto_variantes existen de verdad
   const colorFilas = await listar('SELECT * FROM producto_colores WHERE producto_id = ?', [id]);
@@ -78,12 +78,12 @@ test('crea un producto completo con colores y variantes, y GET posterior confirm
   // Actualiza el producto (cambia precio y quita un color) y confirma con otro GET
   const actualizar = await cliente.put(`/api/admin/productos/${id}`, {
     ...cuerpo,
-    precio: 275000,
-    colores: [{ colorId: colorRojoId, variantes: [{ talla: 'M', precio: 275000 }] }],
+    precio_venta: 275000,
+    colores: [{ colorId: colorRojoId, variantes: [{ talla: 'M', precioVenta: 275000 }] }],
   });
   assert.strictEqual(actualizar.status, 200, JSON.stringify(actualizar.json));
   const releido = await cliente.get(`/api/admin/productos/${id}`);
-  assert.strictEqual(releido.json.datos.precio, 275000);
+  assert.strictEqual(releido.json.datos.precio_venta, 275000);
   assert.strictEqual(releido.json.datos.colores.length, 1, 'el color azul se eliminó al no venir en la lista');
 
   // Elimina el producto y confirma 404 posterior + ausencia en BD

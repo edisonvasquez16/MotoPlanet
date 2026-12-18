@@ -12,7 +12,7 @@ router.get('/', async (req, res, next) => {
     const params = [hoyIso(), ...(destacada === undefined ? [] : [destacada ? 1 : 0]), limite];
     const promos = await listar(
       `SELECT pr.id, pr.titulo, pr.descripcion, pr.tipo, pr.valor, pr.condiciones, pr.fecha_inicio, pr.fecha_fin, pr.destacada
-       FROM promociones pr WHERE pr.activa = 1 AND ? BETWEEN pr.fecha_inicio AND pr.fecha_fin ${condicion}
+       FROM promociones pr WHERE pr.activa = 1 AND pr.estado = 'ACTIVA' AND ? BETWEEN pr.fecha_inicio AND pr.fecha_fin ${condicion}
        ORDER BY pr.destacada DESC, pr.fecha_fin LIMIT ?`, params);
     const ids = promos.map((p) => p.id);
     const productos = ids.length

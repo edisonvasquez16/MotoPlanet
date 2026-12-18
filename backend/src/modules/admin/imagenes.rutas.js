@@ -8,6 +8,9 @@ const { ejecutar, obtener, listar } = require('../../infra/db/conexion');
 const { validacion, textoOpcional } = require('../../shared/validacion');
 const { noEncontrado } = require('../../shared/errores');
 const { idValido } = require('./crud');
+const { requerirRol } = require('./sesion');
+
+const soloAdminImagenes = requerirRol('administrador');
 
 const TIPOS = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
 
@@ -57,13 +60,13 @@ const recibirImagen = (req, res) => new Promise((resolver, rechazar) => {
 
 const router = Router();
 
-router.get('/productos/:id/imagenes', async (req, res, next) => {
+router.get('/productos/:id/imagenes', soloAdminImagenes, async (req, res, next) => {
   try {
     res.json({ datos: await listar('SELECT * FROM producto_imagenes WHERE producto_id = ? ORDER BY principal DESC, orden, id', [idValido(req.params.id)]) });
   } catch (e) { next(e); }
 });
 
-router.post('/productos/:id/imagenes', async (req, res, next) => {
+router.post('/productos/:id/imagenes', soloAdminImagenes, async (req, res, next) => {
   try {
     await recibirImagen(req, res);
   } catch (e) { return next(e); }
@@ -84,7 +87,7 @@ router.post('/productos/:id/imagenes', async (req, res, next) => {
   }
 });
 
-router.put('/imagenes/:id', async (req, res, next) => {
+router.put('/imagenes/:id', soloAdminImagenes, async (req, res, next) => {
   try {
     const id = idValido(req.params.id);
     const img = await obtener('SELECT * FROM producto_imagenes WHERE id = ?', [id]);
@@ -98,7 +101,7 @@ router.put('/imagenes/:id', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.delete('/imagenes/:id', async (req, res, next) => {
+router.delete('/imagenes/:id', soloAdminImagenes, async (req, res, next) => {
   try {
     const id = idValido(req.params.id);
     const img = await obtener('SELECT * FROM producto_imagenes WHERE id = ?', [id]);

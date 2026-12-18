@@ -95,10 +95,10 @@ export default function PaginaInicioAdmin() {
           Eventos
         </Button>
       </Stack>
-      {usuario.rol !== "administrador" && (
+      {usuario.rol !== 'administrador' && (
         <Alert severity="info" sx={{ mt: 3 }}>
-          Tu rol de editor gestiona el contenido; los datos de tienda y usuarios
-          los administra el administrador.
+          Tu rol de vendedor gestiona ventas, inventario y caja; los datos de
+          catálogo, tienda y usuarios los administra el administrador.
         </Alert>
       )}
     </Box>

@@ -1,7 +1,7 @@
 const { Router } = require('express');
 const bcrypt = require('bcrypt');
 const { rateLimit } = require('express-rate-limit');
-const { obtener } = require('../../infra/db/conexion');
+const { obtener, listar } = require('../../infra/db/conexion');
 const { ErrorApi } = require('../../shared/errores');
 const { textoRequerido } = require('../../shared/validacion');
 const { iniciarSesion, cerrarSesion, requerirSesion } = require('./sesion');
@@ -42,6 +42,23 @@ router.post('/logout', (req, res) => {
   res.status(204).end();
 });
 
-router.get('/yo', requerirSesion, (req, res) => res.json({ datos: req.usuario }));
+router.get('/yo', requerirSesion, async (req, res, next) => {
+  try {
+    const sedesAsignadas = req.usuario.rol === 'administrador'
+      ? await listar('SELECT id, nombre FROM sedes WHERE activa = 1 ORDER BY orden, nombre')
+      : await listar(
+        `SELECT s.id, s.nombre FROM sedes s
+         JOIN usuario_sedes us ON us.sede_id = s.id
+         WHERE us.usuario_admin_id = ? AND s.activa = 1 ORDER BY s.orden, s.nombre`, [req.usuario.id]);
+    res.json({
+      datos: {
+        ...req.usuario,
+        sedeActivaId: req.usuario.sedeActivaId,
+        sedeActivaNombre: req.usuario.sedeActivaNombre,
+        sedesAsignadas,
+      },
+    });
+  } catch (e) { next(e); }
+});
 
 module.exports = router;

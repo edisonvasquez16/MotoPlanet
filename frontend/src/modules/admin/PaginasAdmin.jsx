@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Box, Button, TextField, Alert, Autocomplete, Paper } from '@mui/material'
+import { Box, Button, TextField, Alert, Autocomplete, Paper, Chip } from '@mui/material'
 import TablaCrud from './TablaCrud'
 import GaleriaImagenes from './GaleriaImagenes'
 import LogoMarca from './LogoMarca'
@@ -10,10 +10,13 @@ import { Estado } from '../../shared/Estados'
 import EncabezadoModulo from './ui/EncabezadoModulo'
 import SeccionFormulario from './ui/SeccionFormulario'
 import { useAviso } from './ui/useAviso'
-import { MODULOS } from './metadatosModulos'
+import { moduloPorRuta } from './metadatosModulos'
 import { construirEnlaceWhatsApp } from '../whatsapp/whatsapp'
-import { listarRecurso, obtenerTiendaAdmin, guardarTienda } from './servicioAdmin'
+import { listarRecurso, obtenerTiendaAdmin, guardarTienda, autorizarPromocion, obtenerSedesUsuario, guardarSedesUsuario } from './servicioAdmin'
 import { solicitar } from '../../services/apiClient'
+import { formatearPrecio } from '../../shared/formato'
+import { useSesion } from './useSesion'
+import ConfirmarDialogo from './ui/ConfirmarDialogo'
 
 export function AdminCategorias() {
   return (
@@ -99,36 +102,6 @@ export function AdminGuiasTallas() {
   )
 }
 
-export function AdminMotosModelos() {
-  const { datos } = useDatos((s) => listarRecurso('marcas', s), [])
-  const marcas = (datos?.datos ?? []).filter((m) => (m.tipos ?? '').split(',').map((t) => t.trim()).includes('moto')).map((m) => ({ valor: m.id, texto: m.nombre }))
-  return (
-    <TablaCrud recurso="motos-modelos" titulo="Modelos de moto" valoresIniciales={{ activo: 1 }}
-      campos={[
-        { nombre: 'nombre', etiqueta: 'Nombre', requerido: true, enTabla: true },
-        { nombre: 'marca_id', etiqueta: 'Marca', tipo: 'select', opciones: marcas, requerido: true, enTabla: true, valorTabla: (f) => marcas.find((m) => m.valor === f.marca_id)?.texto},
-        { nombre: 'slug', etiqueta: 'Slug (URL)', enTabla: true},
-        { nombre: 'anio_inicio', etiqueta: 'Año inicio', tipo: 'numero', enTabla: true },
-        { nombre: 'anio_fin', etiqueta: 'Año fin', tipo: 'numero', enTabla: true },
-        { nombre: 'activo', etiqueta: 'Activo', tipo: 'booleano', enTabla: true },
-      ]} />
-  )
-}
-
-export function AdminCascosModelos() {
-  const { datos } = useDatos((s) => listarRecurso('marcas', s), [])
-  const marcas = (datos?.datos ?? []).filter((m) => (m.tipos ?? '').split(',').map((t) => t.trim()).includes('casco')).map((m) => ({ valor: m.id, texto: m.nombre }))
-  return (
-    <TablaCrud recurso="cascos-modelos" titulo="Modelos de casco" valoresIniciales={{ activo: 1 }}
-      campos={[
-        { nombre: 'nombre', etiqueta: 'Nombre', requerido: true, enTabla: true },
-        { nombre: 'marca_id', etiqueta: 'Marca', tipo: 'select', opciones: marcas, requerido: true, enTabla: true, valorTabla: (f) => marcas.find((m) => m.valor === f.marca_id)?.texto},
-        { nombre: 'slug', etiqueta: 'Slug (URL)', enTabla: true},
-        { nombre: 'activo', etiqueta: 'Activo', tipo: 'booleano', enTabla: true },
-      ]} />
-  )
-}
-
 export function AdminProductos() {
   const { datos } = useDatos((s) => listarRecurso('categorias', s), [])
   const categorias = (datos?.datos ?? []).map((c) => ({ valor: c.id, texto: c.nombre }))
@@ -143,9 +116,9 @@ export function AdminProductos() {
   const categoriasLista = datos?.datos ?? []
   const admiteSubs = (f) => categoriasLista.find((c) => c.id === f.categoria_id)?.admite_subcategorias
   return (
-    <TablaCrud recurso="productos" titulo="Productos" valoresIniciales={{ activo: 1, destacado: 0, colores: [] }}
+    <TablaCrud recurso="productos" titulo="Productos" valoresIniciales={{ activo: 1, destacado: 0, es_servicio: 0, colores: [] }}
       campos={[
-        { nombre: 'id', etiqueta: 'ID', soloLectura: true, enTabla: true },
+        { nombre: 'id', etiqueta: 'ID', soloLectura: true, enTabla: true, anchoTabla: 60 },
         { nombre: 'nombre', etiqueta: 'Nombre', requerido: true, enTabla: true },
         // Al cambiar de categoría se limpia la subcategoría para no dejar un cruce padre/subcategoría
         {
@@ -163,30 +136,113 @@ export function AdminProductos() {
           deshabilitadoSi: (f) => !f.categoria_id || !admiteSubs(f),
         },
         { nombre: 'marca_id', etiqueta: 'Marca', tipo: 'select', opciones: marcas },
-        { nombre: 'guia_tallas_id', etiqueta: 'Guía de tallas', tipo: 'select', opciones: guias},
+        {
+          nombre: 'guia_tallas_id', etiqueta: 'Guía de tallas', tipo: 'select', opciones: guias,
+          deshabilitadoSi: (f) => !!f.es_servicio,
+          ayuda: 'No aplica para servicios',
+        },
         { nombre: 'referencia', etiqueta: 'Referencia', enTabla: true },
-        { nombre: 'precio', etiqueta: 'Precio (COP)', tipo: 'numero', enTabla: true, ayuda: 'Déjalo vacío para mostrar "Consultar precio"' },
+        {
+          nombre: 'precio_costo', etiqueta: 'Precio de costo', tipo: 'numero', enTabla: true,
+          valorTabla: (f) => (f.precio_costo == null ? '—' : formatearPrecio(f.precio_costo)),
+        },
+        {
+          nombre: 'precio_venta', etiqueta: 'Precio de venta', tipo: 'numero', enTabla: true,
+          valorTabla: (f) => (f.precio_venta == null ? '—' : formatearPrecio(f.precio_venta)),
+        },
+        {
+          nombre: 'utilidad', etiqueta: 'Utilidad', soloLectura: true, enTabla: true,
+          valorTabla: (f) => (f.utilidad == null ? '—' : formatearPrecio(f.utilidad)),
+        },
+        {
+          nombre: 'margen', etiqueta: 'Margen', soloLectura: true, enTabla: true,
+          valorTabla: (f) => {
+            if (f.margen == null) return '—'
+            const texto = `${f.margen}%`
+            return f.alertaMargenBajo
+              ? <Chip size="small" label={`⚠️ ${texto}`} color={f.margen < 0 ? 'error' : 'warning'} />
+              : texto
+          },
+        },
         {
           nombre: 'existencias', etiqueta: 'Existencias', soloLectura: true, enTabla: true,
           ayuda: 'Total consolidado entre sedes; se calcula desde el módulo Inventario',
-          valorTabla: (f) => f.existencias > 0 ? f.existencias : 'Agotado',
+          valorTabla: (f) => f.es_servicio ? 'Servicio' : (f.existencias > 0 ? f.existencias : 'Agotado'),
         },
         { nombre: 'descripcion', etiqueta: 'Descripción', tipo: 'multilinea' },
         { nombre: 'destacado', etiqueta: 'Destacado', tipo: 'booleano' },
+        {
+          nombre: 'es_servicio', etiqueta: 'Es un servicio', tipo: 'booleano',
+          ayuda: 'Sin colores, tallas ni inventario; se presta en sede',
+        },
         { nombre: 'activo', etiqueta: 'Visible', tipo: 'booleano', enTabla: true },
       ]}
-      extra={({ editando, formulario, setFormulario }) => (
+      extra={({ editando, formulario, setFormulario, soloLectura }) => (
         <>
-          <EditorColores colores={formulario.colores ?? []} coloresDisponibles={coloresDisponibles} onCambiar={(colores) => setFormulario((f) => ({ ...f, colores }))} />
-          {/* Compatibilidad con modelos de moto/casco (Fase 2, §6 del plan): pendiente por prioridad de tiempo
-              en favor de colores + guía de tallas, que son los cambios más críticos de este alcance.
-              Puede agregarse luego un Autocomplete multi-select sobre /api/motos-modelos y /api/cascos-modelos,
-              enviando `modelosMoto`/`modelosCasco` en el cuerpo (el backend ya expone `guardarCompatibilidad`). */}
+          {formulario.es_servicio
+            ? <Alert severity="info" sx={{ mt: 2 }}>Los servicios no manejan colores, tallas ni inventario.</Alert>
+            : <EditorColores colores={formulario.colores ?? []} coloresDisponibles={coloresDisponibles} soloLectura={soloLectura} onCambiar={(colores) => setFormulario((f) => ({ ...f, colores }))} />}
           {editando?.id
-            ? <GaleriaImagenes productoId={editando.id} />
-            : <Alert severity="info" sx={{ mt: 2 }}>Guarda el producto para poder subir imágenes.</Alert>}
+            ? <GaleriaImagenes productoId={editando.id} soloLectura={soloLectura} />
+            : !soloLectura && <Alert severity="info" sx={{ mt: 2 }}>Guarda el producto para poder subir imágenes.</Alert>}
         </>
       )} />
+  )
+}
+
+const ETIQUETA_ESTADO = {
+  BORRADOR: { texto: 'Borrador', color: 'default' },
+  PENDIENTE_APROBACION: { texto: 'Pendiente de aprobación', color: 'warning' },
+  APROBADA: { texto: 'Aprobada', color: 'info' },
+  RECHAZADA: { texto: 'Rechazada', color: 'error' },
+  ACTIVA: { texto: 'Activa', color: 'success' },
+  FINALIZADA: { texto: 'Finalizada', color: 'default' },
+}
+
+function AutorizarPromocion({ promocionId, onCambio }) {
+  const { usuario } = useSesion() ?? {}
+  const [motivo, setMotivo] = useState('')
+  const [confirmacion, setConfirmacion] = useState(null)
+  const [guardando, setGuardando] = useState(false)
+  const { avisar } = useAviso()
+
+  if (usuario?.rol !== 'administrador') return null
+
+  const ejecutar = async (aprobar) => {
+    setGuardando(true)
+    try {
+      const r = await autorizarPromocion(promocionId, { aprobar, motivo })
+      avisar(aprobar ? 'Promoción aprobada' : 'Promoción rechazada')
+      onCambio?.(r.datos)
+      setMotivo('')
+    } catch (err) {
+      avisar(err.message, 'error')
+    } finally {
+      setGuardando(false)
+      setConfirmacion(null)
+    }
+  }
+
+  return (
+    <>
+      <Paper variant="outlined" sx={{ p: 2, mt: 2 }}>
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          Esta promoción requiere autorización de un administrador: genera pérdida estimada en uno o más productos.
+        </Alert>
+        <TextField label="Motivo" fullWidth multiline minRows={2} value={motivo} onChange={(e) => setMotivo(e.target.value)} sx={{ mb: 2 }} />
+        <Box sx={{ display: 'flex', gap: 1 }}>
+          <Button variant="contained" color="success" disabled={guardando}
+            onClick={() => setConfirmacion({ aprobar: true })}>Aprobar</Button>
+          <Button variant="outlined" color="error" disabled={guardando}
+            onClick={() => setConfirmacion({ aprobar: false })}>Rechazar</Button>
+        </Box>
+      </Paper>
+      <ConfirmarDialogo
+        abierto={!!confirmacion} titulo={confirmacion?.aprobar ? 'Aprobar promoción' : 'Rechazar promoción'}
+        mensaje={confirmacion?.aprobar ? '¿Confirmas aprobar esta promoción?' : '¿Confirmas rechazar esta promoción?'}
+        textoConfirmar={confirmacion?.aprobar ? 'Aprobar' : 'Rechazar'} destructivo={!confirmacion?.aprobar}
+        onCancelar={() => setConfirmacion(null)} onConfirmar={() => ejecutar(confirmacion.aprobar)} />
+    </>
   )
 }
 
@@ -204,20 +260,37 @@ export function AdminPromociones() {
       }}
       campos={[
         { nombre: 'titulo', etiqueta: 'Título', requerido: true, enTabla: true },
-        { nombre: 'tipo', etiqueta: 'Tipo', tipo: 'select', requerido: true, enTabla: true, opciones: [{ valor: 'porcentaje', texto: 'Porcentaje (%)' }, { valor: 'precio_fijo', texto: 'Precio fijo (COP)' }] },
+        { nombre: 'tipo', etiqueta: 'Tipo', tipo: 'select', requerido: true, enTabla: true, opciones: [{ valor: 'porcentaje', texto: 'Porcentaje (%)' }, { valor: 'precio_fijo', texto: 'Precio fijo' }] },
         { nombre: 'valor', etiqueta: 'Valor', tipo: 'numero', requerido: true, enTabla: true },
         { nombre: 'fecha_inicio', etiqueta: 'Inicio', tipo: 'fecha', requerido: true, enTabla: true },
         { nombre: 'fecha_fin', etiqueta: 'Fin', tipo: 'fecha', requerido: true, enTabla: true },
+        {
+          nombre: 'estado', etiqueta: 'Estado', soloLectura: true, enTabla: true,
+          valorTabla: (f) => {
+            const info = ETIQUETA_ESTADO[f.estado] ?? { texto: f.estado ?? '—', color: 'default' }
+            return f.estado ? <Chip size="small" label={info.texto} color={info.color} /> : '—'
+          },
+        },
         { nombre: 'descripcion', etiqueta: 'Descripción', tipo: 'multilinea' },
         { nombre: 'condiciones', etiqueta: 'Condiciones', tipo: 'multilinea' },
         { nombre: 'destacada', etiqueta: 'Destacada', tipo: 'booleano' },
         { nombre: 'activa', etiqueta: 'Activa', tipo: 'booleano', enTabla: true },
       ]}
-      extra={({ formulario, setFormulario }) => (
-        <Autocomplete multiple options={productos} getOptionLabel={(p) => p.nombre} sx={{ mt: 2 }}
-          value={productos.filter((p) => (formulario.productos ?? []).includes(p.id))}
-          onChange={(_, v) => setFormulario((f) => ({ ...f, productos: v.map((p) => p.id) }))}
-          renderInput={(params) => <TextField {...params} label="Productos incluidos" />} />
+      extra={({ formulario, setFormulario, editando }) => (
+        <>
+          <Autocomplete multiple options={productos} getOptionLabel={(p) => p.nombre} sx={{ mt: 2 }}
+            value={productos.filter((p) => (formulario.productos ?? []).includes(p.id))}
+            onChange={(_, v) => setFormulario((f) => ({ ...f, productos: v.map((p) => p.id) }))}
+            renderInput={(params) => <TextField {...params} label="Productos incluidos" />} />
+          {formulario.estado === 'PENDIENTE_APROBACION' && (
+            <Alert severity="warning" sx={{ mt: 2 }}>
+              Esta promoción quedó pendiente de autorización porque genera pérdida estimada en uno o más productos.
+            </Alert>
+          )}
+          {editando?.id && (formulario.estado === 'PENDIENTE_APROBACION' || formulario.estado === 'RECHAZADA') && (
+            <AutorizarPromocion promocionId={editando.id} onCambio={(actualizado) => setFormulario((f) => ({ ...f, estado: actualizado?.estado ?? f.estado }))} />
+          )}
+        </>
       )} />
   )
 }
@@ -236,16 +309,57 @@ export function AdminEventos() {
   )
 }
 
+function SelectorSedesUsuario({ usuarioId }) {
+  const { datos, recargar } = useDatos((s) => (usuarioId ? obtenerSedesUsuario(usuarioId, s) : Promise.resolve({ datos: [] })), [usuarioId])
+  const { datos: datosSedes } = useDatos((s) => listarRecurso('sedes', s), [])
+  const sedesDisponibles = datosSedes?.datos ?? []
+  const [seleccion, setSeleccion] = useState(() => (datos?.datos ?? []).map((s) => s.sedeId))
+  const [guardando, setGuardando] = useState(false)
+  const { avisar } = useAviso()
+
+  if (!usuarioId) {
+    return <Alert severity="info" sx={{ mt: 2 }}>Guarda el usuario para poder asignarle sedes.</Alert>
+  }
+
+  const guardar = async () => {
+    setGuardando(true)
+    try {
+      await guardarSedesUsuario(usuarioId, seleccion)
+      avisar('Sedes asignadas actualizadas')
+      recargar()
+    } catch (err) {
+      avisar(err.message, 'error')
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  return (
+    <Paper variant="outlined" sx={{ p: 2, mt: 2 }}>
+      <Autocomplete multiple options={sedesDisponibles} getOptionLabel={(s) => s.nombre}
+        value={sedesDisponibles.filter((s) => seleccion.includes(s.id))}
+        onChange={(_, v) => setSeleccion(v.map((s) => s.id))}
+        renderInput={(params) => <TextField {...params} label="Sedes asignadas" />} />
+      <Button sx={{ mt: 2 }} variant="contained" disabled={guardando} onClick={guardar}>
+        {guardando ? 'Guardando…' : 'Guardar sedes'}
+      </Button>
+    </Paper>
+  )
+}
+
 export function AdminUsuarios() {
   return (
-    <TablaCrud recurso="usuarios" titulo="Usuarios del panel" valoresIniciales={{ activo: 1, rol: 'editor' }}
+    <TablaCrud recurso="usuarios" titulo="Usuarios del panel" valoresIniciales={{ activo: 1, rol: 'vendedor' }}
       campos={[
         { nombre: 'nombre', etiqueta: 'Nombre', requerido: true, enTabla: true },
-        { nombre: 'email', etiqueta: 'Correo', requerido: true, enTabla: true },
-        { nombre: 'rol', etiqueta: 'Rol', tipo: 'select', requerido: true, enTabla: true, opciones: [{ valor: 'administrador', texto: 'Administrador' }, { valor: 'editor', texto: 'Editor' }] },
+        { nombre: 'email', etiqueta: 'Usuario', placeholder: 'nombre.apellido', requerido: true, enTabla: true },
+        { nombre: 'rol', etiqueta: 'Rol', tipo: 'select', requerido: true, enTabla: true, opciones: [{ valor: 'administrador', texto: 'Administrador' }, { valor: 'vendedor', texto: 'Vendedor' }] },
         { nombre: 'password', etiqueta: 'Contraseña', tipo: 'password', ayuda: 'Mínimo 10 caracteres. Vacía = no cambia (al editar)' },
         { nombre: 'activo', etiqueta: 'Activo', tipo: 'booleano', enTabla: true },
-      ]} />
+      ]}
+      extra={({ editando, formulario }) => (
+        formulario.rol === 'vendedor' ? <SelectorSedesUsuario key={editando?.id ?? 'nuevo'} usuarioId={editando?.id} /> : null
+      )} />
   )
 }
 
@@ -289,6 +403,13 @@ function FormularioTienda({ inicial, alGuardar }) {
         </SeccionFormulario>
       </Paper>
       <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+        <SeccionFormulario titulo="Datos legales">
+          {campo('razon_social', 'Razón social')}
+          {campo('nit', 'NIT')}
+          {campo('logo_ruta', 'Ruta del logo (URL)')}
+        </SeccionFormulario>
+      </Paper>
+      <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
         <SeccionFormulario titulo="Ubicación y horarios">
           {campo('ciudad', 'Ciudad')}
           {campo('horarios', 'Horarios')}
@@ -307,9 +428,10 @@ function FormularioTienda({ inicial, alGuardar }) {
 
 export function AdminTienda() {
   const { datos, cargando, error, recargar } = useDatos((s) => obtenerTiendaAdmin(s), [])
+  const modulo = moduloPorRuta('/admin/tienda')
   return (
     <Box sx={{ maxWidth: 600 }}>
-      <EncabezadoModulo icono={MODULOS.find((m) => m.texto === 'Tienda').icono} titulo="Datos de la tienda" descripcion={MODULOS.find((m) => m.texto === 'Tienda').descripcion} />
+      <EncabezadoModulo icono={modulo?.icono} titulo={modulo?.texto} descripcion={modulo?.descripcion} />
       <Estado cargando={cargando} error={error} onReintentar={recargar} vacio={!datos?.datos} textoVacio="La tienda no está configurada.">
         {datos?.datos && <FormularioTienda inicial={datos.datos} alGuardar={recargar} />}
       </Estado>

@@ -87,7 +87,7 @@ server {
 ```mermaid
 flowchart LR
   U[Visitante] -->|navega| F[Frontend React + MUI :5173]
-  A[Administrador / Editor] -->|/admin| F
+  A[Administrador / Vendedor] -->|/admin| F
   F -->|GET /api/*| B[API Express :3001]
   F -->|/api/admin/* + cookie mp_sesion| B
   B --> DB[(SQLite backend/data)]
@@ -124,7 +124,7 @@ Flujo de una petición: `app.js` (CORS con credenciales, JSON ≤100 kB, cookies
 **Seguridad del panel**:
 - Cookie `mp_sesion` `httpOnly`, `sameSite=lax`, `secure` en producción, firmada con HMAC-SHA256 y comparada en tiempo constante.
 - En cada petición se revalida el usuario en BD (respeta desactivaciones y cambios de rol).
-- Roles: `editor` gestiona categorías, marcas, productos, imágenes, promociones y eventos; `administrador` además `tienda` y `usuarios`.
+- Roles: `administrador` tiene acceso completo (catálogo, contenido, tienda, usuarios y BD); `vendedor` solo consulta el catálogo (categorías, subcategorías, marcas, colores, guías de tallas, productos) y opera el área comercial (inventario, contactos, ventas, medios de pago, dashboard comercial, caja y créditos), con las acciones sensibles (ajustes de stock, anulaciones, devoluciones, estado de contactos) restringidas dentro de cada módulo.
 - Login con límite de intentos (`express-rate-limit`), contraseñas con `bcrypt`.
 - Subida de imágenes con `multer`: solo JPG/PNG/WebP, tamaño máximo, nombre aleatorio (UUID) y verificación de la firma binaria del archivo.
 
@@ -180,10 +180,13 @@ modules/
 | Ruta | Rol |
 | --- | --- |
 | `POST /auth/login`, `POST /auth/logout`, `GET /auth/yo` | público / sesión |
-| CRUD `/categorias`, `/marcas`, `/productos` (con `marca_id` y `variantes: [{talla, precio?, disponible?}]`; `tallas: string[]` se acepta por compatibilidad y no toca los precios por talla), `/promociones`, `/eventos` | `editor`, `administrador` |
-| `GET/POST /productos/:id/imagenes`, `PUT/DELETE /imagenes/:id` | `editor`, `administrador` |
-| `/hero-slides`: `GET /` (con `estadoReferencia` `ok`/`sin_referencia`/`no_vigente` y `nombreReferencia`), `GET /:id`, `POST /`, `PUT /:id`, `PATCH /:id/estado {activo}`, `PATCH /reordenar {ids}` (todos los ids, sin repetir), `DELETE /:id`, `POST /imagen` (multipart `imagen` → `{datos:{ruta}}`) | `editor`, `administrador` |
+| `GET` `/categorias`, `/marcas`, `/productos` (consulta para el POS interno) | `administrador`, `vendedor` |
+| Escritura (`POST`/`PUT`/`DELETE`) `/categorias`, `/marcas`, `/productos` (con `marca_id` y `variantes: [{talla, precio?, disponible?}]`; `tallas: string[]` se acepta por compatibilidad y no toca los precios por talla) | `administrador` |
+| CRUD `/promociones`, `/eventos` | `administrador` |
+| `GET/POST /productos/:id/imagenes`, `PUT/DELETE /imagenes/:id` | `administrador` |
+| `/hero-slides`: `GET /` (con `estadoReferencia` `ok`/`sin_referencia`/`no_vigente` y `nombreReferencia`), `GET /:id`, `POST /`, `PUT /:id`, `PATCH /:id/estado {activo}`, `PATCH /reordenar {ids}` (todos los ids, sin repetir), `DELETE /:id`, `POST /imagen` (multipart `imagen` → `{datos:{ruta}}`) | `administrador` |
 | `/tienda`, `/usuarios` | `administrador` |
+| `DELETE /bd/purgar`, `GET/POST /bd/backups`, `POST /bd/backups/:archivo/restaurar` | `administrador` |
 
 Panel web en `/admin` (login en `/admin/login`); las páginas se cargan en diferido y `tienda`/`usuarios` están protegidas por `SoloAdministrador`.
 

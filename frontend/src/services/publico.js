@@ -11,7 +11,5 @@ export const obtenerMarcas = (signal) => solicitar('/marcas', { signal })
 export const obtenerHeroSlides = (signal) => solicitar('/hero-slides', { signal })
 export const obtenerMarca = (slug, params = {}, signal) => solicitar(`/marcas/${encodeURIComponent(slug)}${armarQuery(params)}`, { signal })
 export const obtenerColores = (signal) => solicitar('/colores', { signal })
-export const obtenerMotosModelos = (params = {}, signal) => solicitar(`/motos-modelos${armarQuery(params)}`, { signal })
-export const obtenerCascosModelos = (params = {}, signal) => solicitar(`/cascos-modelos${armarQuery(params)}`, { signal })
 // Único POST público del sistema (ver plan §4/§11): captura nombre/teléfono antes de abrir WhatsApp.
 export const crearContacto = (cuerpo) => solicitar('/contactos', { metodo: 'POST', cuerpo })

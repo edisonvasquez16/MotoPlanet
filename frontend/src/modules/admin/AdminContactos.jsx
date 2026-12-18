@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import {
   Box, Table, TableHead, TableRow, TableCell, TableBody, Paper, TableContainer, TextField, MenuItem,
-  Button, Dialog, DialogTitle, DialogContent, DialogActions, Alert, Stack, Chip, Typography, IconButton,
+  Button, Dialog, DialogTitle, DialogContent, DialogActions, Alert, Stack, Chip, Typography, IconButton, TablePagination,
 } from '@mui/material'
 import VisibilityIcon from '@mui/icons-material/Visibility'
 import useDatos from '../../shared/useDatos'
 import { Estado } from '../../shared/Estados'
 import EncabezadoModulo from './ui/EncabezadoModulo'
 import { useAviso } from './ui/useAviso'
-import { MODULOS } from './metadatosModulos'
+import { moduloPorRuta } from './metadatosModulos'
 import { formatearFecha } from '../../shared/formato'
 import { listarContactos, obtenerContacto, cambiarEstadoContacto, listarRecurso, confirmarVenta } from './servicioAdmin'
 
@@ -120,33 +120,38 @@ function DetalleContacto({ id, sedes, onCerrar, onCambiado }) {
   const { datos, cargando, error, recargar } = useDatos((s) => obtenerContacto(id, s), [id])
   const [dialogoVenta, setDialogoVenta] = useState(false)
   const contacto = datos?.datos
+  const sinAcceso = error?.estado === 403
   return (
     <Dialog open onClose={onCerrar} fullWidth maxWidth="sm">
       <DialogTitle>Detalle del contacto</DialogTitle>
       <DialogContent>
-        <Estado cargando={cargando} error={error} onReintentar={recargar} vacio={!contacto} textoVacio="No encontrado.">
-          {contacto && (
-            <Box>
-              <Typography sx={{ fontWeight: 700 }}>{contacto.nombre}</Typography>
-              <Typography color="text.secondary">{contacto.telefono} · {formatearFecha(contacto.creado_en?.slice(0, 10))}</Typography>
-              <Chip size="small" label={contacto.estado} color={COLOR_ESTADO[contacto.estado]} sx={{ mt: 1 }} />
-              <Typography variant="subtitle2" sx={{ mt: 2 }}>Productos consultados</Typography>
-              {(contacto.productos ?? []).map((p) => (
-                <Typography key={p.id} variant="body2" color="text.secondary">• {p.producto_nombre}{p.nota ? ` — ${p.nota}` : ''}</Typography>
-              ))}
-              <Typography variant="subtitle2" sx={{ mt: 2 }}>Historial</Typography>
-              {(contacto.historial ?? []).map((h) => (
-                <Typography key={h.id} variant="body2" color="text.secondary">
-                  {h.estado_anterior ?? '—'} → {h.estado_nuevo} · {formatearFecha(h.creado_en?.slice(0, 10))}{h.comentario ? ` (${h.comentario})` : ''}
-                </Typography>
-              ))}
-              <TransicionEstado contacto={contacto} onCambiado={() => { recargar(); onCambiado() }} />
-              <Button sx={{ mt: 2 }} variant="outlined" disabled={!contacto.productos?.length} onClick={() => setDialogoVenta(true)}>
-                Confirmar venta
-              </Button>
-            </Box>
-          )}
-        </Estado>
+        {sinAcceso ? (
+          <Alert severity="warning">No tienes acceso a este contacto: solo puedes consultar contactos con al menos una venta registrada en tu sede.</Alert>
+        ) : (
+          <Estado cargando={cargando} error={error} onReintentar={recargar} vacio={!contacto} textoVacio="No encontrado.">
+            {contacto && (
+              <Box>
+                <Typography sx={{ fontWeight: 700 }}>{contacto.nombre}</Typography>
+                <Typography color="text.secondary">{contacto.telefono} · {formatearFecha(contacto.creado_en?.slice(0, 10))}</Typography>
+                <Chip size="small" label={contacto.estado} color={COLOR_ESTADO[contacto.estado]} sx={{ mt: 1 }} />
+                <Typography variant="subtitle2" sx={{ mt: 2 }}>Productos consultados</Typography>
+                {(contacto.productos ?? []).map((p) => (
+                  <Typography key={p.id} variant="body2" color="text.secondary">• {p.producto_nombre}{p.nota ? ` — ${p.nota}` : ''}</Typography>
+                ))}
+                <Typography variant="subtitle2" sx={{ mt: 2 }}>Historial</Typography>
+                {(contacto.historial ?? []).map((h) => (
+                  <Typography key={h.id} variant="body2" color="text.secondary">
+                    {h.estado_anterior ?? '—'} → {h.estado_nuevo} · {formatearFecha(h.creado_en?.slice(0, 10))}{h.comentario ? ` (${h.comentario})` : ''}
+                  </Typography>
+                ))}
+                <TransicionEstado contacto={contacto} onCambiado={() => { recargar(); onCambiado() }} />
+                <Button sx={{ mt: 2 }} variant="outlined" disabled={!contacto.productos?.length} onClick={() => setDialogoVenta(true)}>
+                  Confirmar venta
+                </Button>
+              </Box>
+            )}
+          </Estado>
+        )}
       </DialogContent>
       <DialogActions>
         <Button onClick={onCerrar}>Cerrar</Button>
@@ -164,22 +169,27 @@ function DetalleContacto({ id, sedes, onCerrar, onCambiado }) {
 export default function AdminContactos() {
   const [filtros, setFiltros] = useState({ estado: '', telefono: '', nombre: '' })
   const [detalleId, setDetalleId] = useState(null)
+  const [pagina, setPagina] = useState(0)
+  const [porPagina, setPorPagina] = useState(10)
   const { datos: datosSedes } = useDatos((s) => listarRecurso('sedes', s), [])
   const sedes = datosSedes?.datos ?? []
   const { datos, cargando, error, recargar } = useDatos((s) => listarContactos(filtros, s), [filtros.estado, filtros.telefono, filtros.nombre])
   const filas = datos?.datos ?? []
-  const modulo = MODULOS.find((m) => m.a === '/admin/contactos')
+  const paginaValida = Math.min(pagina, Math.max(0, Math.ceil(filas.length / porPagina) - 1))
+  const filasPagina = filas.slice(paginaValida * porPagina, paginaValida * porPagina + porPagina)
+  const modulo = moduloPorRuta('/admin/contactos')
+  const cambiarFiltro = (campo, valor) => { setFiltros((f) => ({ ...f, [campo]: valor })); setPagina(0) }
 
   return (
     <Box>
-      <EncabezadoModulo icono={modulo?.icono} titulo="Contactos" descripcion={modulo?.descripcion} />
+      <EncabezadoModulo icono={modulo?.icono} titulo={modulo?.texto} descripcion={modulo?.descripcion} />
       <Stack direction="row" spacing={2} sx={{ mb: 2, flexWrap: 'wrap' }}>
-        <TextField select label="Estado" size="small" sx={{ minWidth: 160 }} value={filtros.estado} onChange={(e) => setFiltros((f) => ({ ...f, estado: e.target.value }))}>
+        <TextField select label="Estado" size="small" sx={{ minWidth: 160 }} value={filtros.estado} onChange={(e) => cambiarFiltro('estado', e.target.value)}>
           <MenuItem value="">Todos</MenuItem>
           {ESTADOS.map((e) => <MenuItem key={e} value={e}>{e}</MenuItem>)}
         </TextField>
-        <TextField label="Teléfono" size="small" value={filtros.telefono} onChange={(e) => setFiltros((f) => ({ ...f, telefono: e.target.value }))} />
-        <TextField label="Nombre" size="small" value={filtros.nombre} onChange={(e) => setFiltros((f) => ({ ...f, nombre: e.target.value }))} />
+        <TextField label="Teléfono" size="small" value={filtros.telefono} onChange={(e) => cambiarFiltro('telefono', e.target.value)} />
+        <TextField label="Nombre" size="small" value={filtros.nombre} onChange={(e) => cambiarFiltro('nombre', e.target.value)} />
       </Stack>
       <Estado cargando={cargando} error={error} onReintentar={recargar} vacio={!filas.length} textoVacio="Sin contactos registrados.">
         <TableContainer component={Paper} variant="outlined">
@@ -194,7 +204,7 @@ export default function AdminContactos() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {filas.map((f) => (
+              {filasPagina.map((f) => (
                 <TableRow key={f.id} hover>
                   <TableCell>{f.nombre}</TableCell>
                   <TableCell>{f.telefono}</TableCell>
@@ -207,6 +217,12 @@ export default function AdminContactos() {
               ))}
             </TableBody>
           </Table>
+          <TablePagination
+            component="div" count={filas.length} page={paginaValida} rowsPerPage={porPagina}
+            rowsPerPageOptions={[10, 25, 50, 100]} labelRowsPerPage="Filas por página"
+            labelDisplayedRows={({ from, to, count }) => `${from}–${to} de ${count}`}
+            onPageChange={(_, p) => setPagina(p)} onRowsPerPageChange={(e) => { setPorPagina(Number(e.target.value)); setPagina(0) }}
+          />
         </TableContainer>
       </Estado>
       {detalleId && <DetalleContacto id={detalleId} sedes={sedes} onCerrar={() => setDetalleId(null)} onCambiado={recargar} />}

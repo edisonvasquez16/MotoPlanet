@@ -3,16 +3,25 @@ const { ejecutar, obtener, listar } = require('../../infra/db/conexion');
 const { idValido } = require('../admin/crud');
 const { validacion } = require('../../shared/validacion');
 const { ErrorApi } = require('../../shared/errores');
+const { soloAdmin } = require('../admin/autorizacion');
 
 const router = Router();
+
+// Resuelve la sede efectiva para consultas de lectura: vendedor siempre forzado a su sede
+// activa (ignora cualquier sede_id distinto del query); admin puede filtrar libremente.
+const sedeEfectiva = (req) => {
+  if (req.usuario.rol === 'administrador') return req.query.sede_id ? Number(req.query.sede_id) : null;
+  if (!req.usuario.sedeActivaId) throw new ErrorApi(409, 'SEDE_NO_SELECCIONADA', 'Debes seleccionar una sede activa');
+  return req.usuario.sedeActivaId;
+};
 
 // Vista consolidada (o por sede si se pasa sede_id), resolviendo nombres de producto/color/talla.
 router.get('/', async (req, res, next) => {
   try {
-    const { sede_id: sedeId } = req.query;
+    const sedeId = sedeEfectiva(req);
     const params = [];
     let where = '1=1';
-    if (sedeId) { where += ' AND i.sede_id = ?'; params.push(Number(sedeId)); }
+    if (sedeId) { where += ' AND i.sede_id = ?'; params.push(sedeId); }
     const datos = await listar(
       `SELECT i.id, i.sede_id, se.nombre AS sede_nombre, i.cantidad,
               i.producto_id, i.producto_color_id, i.producto_variante_id,
@@ -33,10 +42,11 @@ router.get('/', async (req, res, next) => {
 
 router.get('/movimientos', async (req, res, next) => {
   try {
-    const { sede_id: sedeId, producto_id: productoId, desde, hasta } = req.query;
+    const sedeId = sedeEfectiva(req);
+    const { producto_id: productoId, desde, hasta } = req.query;
     const condiciones = [];
     const params = [];
-    if (sedeId) { condiciones.push('i.sede_id = ?'); params.push(Number(sedeId)); }
+    if (sedeId) { condiciones.push('i.sede_id = ?'); params.push(sedeId); }
     if (productoId) {
       condiciones.push('(i.producto_id = ? OR pc.producto_id = ? OR pc2.producto_id = ?)');
       params.push(Number(productoId), Number(productoId), Number(productoId));
@@ -73,7 +83,7 @@ const obtenerOCrearInventario = async (sedeId, { productoId, productoColorId, pr
   return fila;
 };
 
-router.post('/ajuste', async (req, res, next) => {
+router.post('/ajuste', soloAdmin, async (req, res, next) => {
   try {
     const b = req.body || {};
     const sedeId = Number(b.sedeId);
@@ -83,7 +93,9 @@ router.post('/ajuste', async (req, res, next) => {
     const cantidad = Number(b.cantidad);
     const tipo = b.tipo;
     if (!Number.isInteger(sedeId) || !(await obtener('SELECT id FROM sedes WHERE id = ?', [sedeId]))) throw validacion('La sede no existe');
-    if (!Number.isInteger(productoId) || !(await obtener('SELECT id FROM productos WHERE id = ?', [productoId]))) throw validacion('El producto no existe');
+    const productoFila = Number.isInteger(productoId) ? await obtener('SELECT id, es_servicio FROM productos WHERE id = ?', [productoId]) : null;
+    if (!productoFila) throw validacion('El producto no existe');
+    if (productoFila.es_servicio) throw new ErrorApi(422, 'PRODUCTO_ES_SERVICIO', 'Un producto tipo servicio no maneja inventario');
     if (!['entrada', 'salida', 'ajuste'].includes(tipo)) throw validacion('tipo debe ser entrada, salida o ajuste');
     if (!Number.isInteger(cantidad) || cantidad < 0) throw validacion('cantidad debe ser un entero >= 0');
     if (productoVarianteId && !(await obtener('SELECT id FROM producto_variantes WHERE id = ?', [productoVarianteId]))) throw validacion('La variante no existe');

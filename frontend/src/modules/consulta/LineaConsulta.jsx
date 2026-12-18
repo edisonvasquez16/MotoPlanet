@@ -71,7 +71,7 @@ export default function LineaConsulta({ linea, alNavegar }) {
       {dialogo && (
         <DialogoTalla
           producto={p} color={linea.color} abierto={dialogo} inicial={linea.variante} textoConfirmar="Guardar talla" onCerrar={() => setDialogo(false)}
-          onConfirmar={(v) => { cambiarVariante(linea.clave, linea.color, v); setDialogo(false) }}
+          onConfirmar={(_c, v) => { cambiarVariante(linea.clave, linea.color, v); setDialogo(false) }}
         />
       )}
     </Box>

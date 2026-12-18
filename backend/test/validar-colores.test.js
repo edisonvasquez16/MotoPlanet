@@ -22,13 +22,14 @@ test('validarVariantesPlanas: rechaza talla vacía, muy larga, repetida o lista 
 
 test('validarVariantesPlanas: soloTallas=true ignora precio (siempre null)', () => {
   const r = validarVariantesPlanas([{ talla: 'M', precio: 50000 }], true);
-  assert.strictEqual(r[0].precio, null);
+  assert.strictEqual(r[0].precioVenta, null);
+  assert.strictEqual(r[0].precioCosto, null);
   assert.strictEqual(r[0].soloTallas, true);
 });
 
 test('validarVariantesPlanas: valida precio cuando no es soloTallas (disponible ya no se acepta como input)', () => {
   const r = validarVariantesPlanas([{ talla: 'M', precio: 50000 }], false);
-  assert.strictEqual(r[0].precio, 50000);
+  assert.strictEqual(r[0].precioVenta, 50000);
   assert.strictEqual(r[0].disponible, undefined);
   assert.throws(() => validarVariantesPlanas([{ talla: 'M', precio: -5 }], false), esValidacion);
 });
@@ -46,7 +47,7 @@ test('validarColores: formato viejo (variantes/tallas planas) crea color implíc
   const porVariantes = validarColores({ variantes: [{ talla: 'M', precio: 1000 }] });
   assert.strictEqual(porVariantes[0].esUnico, true);
   assert.strictEqual(porVariantes[0].colorId, null);
-  assert.strictEqual(porVariantes[0].variantes[0].precio, 1000);
+  assert.strictEqual(porVariantes[0].variantes[0].precioVenta, 1000);
 
   const porTallasArray = validarColores({ tallas: ['M', 'L'] });
   assert.deepStrictEqual(porTallasArray[0].variantes.map((v) => v.talla), ['M', 'L']);
