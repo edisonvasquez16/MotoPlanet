@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button, TextField, Alert, Table, TableHead,
-  TableRow, TableCell, TableBody, Autocomplete, Stack, ToggleButtonGroup, ToggleButton,
+  TableRow, TableCell, TableBody, Autocomplete, Stack, ToggleButtonGroup, ToggleButton, Typography,
 } from '@mui/material'
 import useDatos from '../../../shared/useDatos'
 import { Estado } from '../../../shared/Estados'
@@ -119,7 +119,14 @@ export default function DevolucionVenta({ venta, onCerrar, onConfirmar }) {
                     const disponible = disponiblePorItem[it.id] ?? 0
                     return (
                       <TableRow key={it.id}>
-                        <TableCell>{it.producto_nombre}</TableCell>
+                        <TableCell>
+                          {it.producto_nombre}
+                          {(it.color_nombre || it.talla) && (
+                            <Typography variant="caption" color="text.secondary" display="block">
+                              {[it.color_nombre, it.talla].filter(Boolean).join(' · ')}
+                            </Typography>
+                          )}
+                        </TableCell>
                         <TableCell align="right">{it.cantidad}</TableCell>
                         <TableCell align="right">{disponible}</TableCell>
                         <TableCell align="right">

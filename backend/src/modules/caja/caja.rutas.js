@@ -11,9 +11,11 @@ const router = Router();
 
 // Calcula el efectivo esperado y los totales agregados de una sesión de caja. Criterio para el
 // desglose por medio de pago: "efectivo" agrupa todos los medios con afecta_efectivo = 1 (lo
-// usual es que solo exista "Efectivo"); "transferencia" y "tarjeta" se identifican por nombre
-// (LIKE, insensible a mayúsculas) entre los medios con afecta_efectivo = 0, ya que el esquema no
-// tiene una columna de "tipo" de medio de pago no-efectivo más fina que el nombre.
+// usual es que solo exista "Efectivo"); "transferencia", "addi" y "tarjeta" se identifican por
+// nombre (LIKE, insensible a mayúsculas) entre los medios con afecta_efectivo = 0, ya que el
+// esquema no tiene una columna de "tipo" de medio de pago no-efectivo más fina que el nombre.
+// "tarjeta" es el cajón catch-all: excluye explícitamente transferencia y addi para no
+// duplicar ni mezclar esos totales.
 const calcularTotalesSesion = async (sesionId) => {
   const fila = await obtener(
     `SELECT
@@ -40,7 +42,13 @@ const calcularTotalesSesion = async (sesionId) => {
       COALESCE((
         SELECT SUM(vp.valor) FROM venta_pagos vp JOIN ventas v ON v.id = vp.venta_id
         JOIN medios_pago mp ON mp.id = vp.medio_pago_id
-        WHERE v.sesion_caja_id = sc.id AND v.estado = 'CONFIRMADA' AND mp.afecta_efectivo = 0 AND mp.nombre NOT LIKE '%transfer%'
+        WHERE v.sesion_caja_id = sc.id AND v.estado = 'CONFIRMADA' AND mp.afecta_efectivo = 0 AND mp.nombre LIKE '%addi%'
+      ), 0) AS totalAddi,
+      COALESCE((
+        SELECT SUM(vp.valor) FROM venta_pagos vp JOIN ventas v ON v.id = vp.venta_id
+        JOIN medios_pago mp ON mp.id = vp.medio_pago_id
+        WHERE v.sesion_caja_id = sc.id AND v.estado = 'CONFIRMADA' AND mp.afecta_efectivo = 0
+          AND mp.nombre NOT LIKE '%transfer%' AND mp.nombre NOT LIKE '%addi%'
       ), 0) AS totalTarjeta,
       COALESCE((SELECT SUM(valor) FROM movimientos_caja WHERE sesion_caja_id = sc.id AND tipo = 'INGRESO'), 0) AS totalIngresos,
       COALESCE((SELECT SUM(valor) FROM movimientos_caja WHERE sesion_caja_id = sc.id AND tipo = 'RETIRO'), 0) AS totalRetiros
@@ -79,6 +87,7 @@ router.get('/estado', requerirSedeDelContexto, async (req, res, next) => {
           totalRetiros: totales.totalRetiros,
           totalEfectivo: totales.totalEfectivo,
           totalTransferencia: totales.totalTransferencia,
+          totalAddi: totales.totalAddi,
           totalTarjeta: totales.totalTarjeta,
         },
       },
@@ -321,11 +330,11 @@ router.post('/cerrar', async (req, res, next) => {
         `UPDATE sesiones_caja SET
           estado = 'CERRADA', cerrado_por_id = ?, cerrada_en = datetime('now'),
           total_ventas_snapshot = ?, total_efectivo_snapshot = ?, total_transferencia_snapshot = ?,
-          total_tarjeta_snapshot = ?, total_ingresos_snapshot = ?, total_retiros_snapshot = ?,
+          total_tarjeta_snapshot = ?, total_addi_snapshot = ?, total_ingresos_snapshot = ?, total_retiros_snapshot = ?,
           efectivo_esperado_snapshot = ?
          WHERE id = ?`,
         [req.usuario.id, totales.totalVentas, totales.totalEfectivo, totales.totalTransferencia,
-          totales.totalTarjeta, totales.totalIngresos, totales.totalRetiros, totales.efectivoEsperado, sesionId]);
+          totales.totalTarjeta, totales.totalAddi, totales.totalIngresos, totales.totalRetiros, totales.efectivoEsperado, sesionId]);
       await ejecutar('COMMIT');
     } catch (e) { await ejecutar('ROLLBACK'); throw e; }
 

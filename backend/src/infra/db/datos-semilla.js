@@ -556,27 +556,27 @@ const productoContacto3 = productos.find((p) => p.subcategoria === 'guantes');
 
 const contactos = [
   {
-    nombre: 'Carlos Muñoz', telefono: '3001234567', estado: 'ABIERTO', origen: 'whatsapp', sede: SEDE_A,
+    nombre: 'Carlos Muñoz', telefono: '3001234567', estado: 'NUEVA', origen: 'whatsapp', sede: SEDE_A,
     observaciones: 'Preguntó por disponibilidad de talla L.',
     productos: [{ producto: productoContacto1.slug, color: productoContacto1.colores[0].color, talla: 'L', nota: 'Quiere color negro en talla L' }],
-    historial: [{ estado_anterior: null, estado_nuevo: 'ABIERTO', comentario: 'Contacto creado desde WhatsApp.' }],
+    historial: [{ estado_anterior: null, estado_nuevo: 'NUEVA', comentario: 'Contacto creado desde WhatsApp.' }],
   },
   {
-    nombre: 'Laura Jiménez', telefono: '3017654321', estado: 'INCONCLUSO', origen: 'whatsapp', sede: SEDE_B,
+    nombre: 'Laura Jiménez', telefono: '3017654321', estado: 'EN_ATENCION', origen: 'whatsapp', sede: SEDE_B,
     observaciones: 'No respondió tras cotización.',
     productos: [{ producto: productoContacto2.slug, color: productoContacto2.colores[0].color, talla: 'L', nota: null }],
     historial: [
-      { estado_anterior: null, estado_nuevo: 'ABIERTO', comentario: 'Contacto creado desde WhatsApp.' },
-      { estado_anterior: 'ABIERTO', estado_nuevo: 'INCONCLUSO', comentario: 'Cliente dejó de responder.' },
+      { estado_anterior: null, estado_nuevo: 'NUEVA', comentario: 'Contacto creado desde WhatsApp.' },
+      { estado_anterior: 'NUEVA', estado_nuevo: 'EN_ATENCION', comentario: 'Cliente dejó de responder.' },
     ],
   },
   {
-    nombre: 'Andrés Rojas', telefono: '3029876543', estado: 'CERRADO', origen: 'whatsapp', sede: SEDE_A,
+    nombre: 'Andrés Rojas', telefono: '3029876543', estado: 'VENTA_CONCRETADA', origen: 'whatsapp', sede: SEDE_A,
     observaciones: 'Venta confirmada en tienda.',
     productos: [{ producto: productoContacto3.slug, color: productoContacto3.colores[0].color, talla: 'M', nota: 'Compró 1 par.' }],
     historial: [
-      { estado_anterior: null, estado_nuevo: 'ABIERTO', comentario: 'Contacto creado desde WhatsApp.' },
-      { estado_anterior: 'ABIERTO', estado_nuevo: 'CERRADO', comentario: 'Venta confirmada en tienda física.' },
+      { estado_anterior: null, estado_nuevo: 'NUEVA', comentario: 'Contacto creado desde WhatsApp.' },
+      { estado_anterior: 'NUEVA', estado_nuevo: 'VENTA_CONCRETADA', comentario: 'Venta confirmada en tienda física.' },
     ],
     venta: {
       sede: SEDE_A,
@@ -585,12 +585,13 @@ const contactos = [
   },
 ];
 
-// requiereReferencia: Transferencia y Tarjeta exigen número/código de comprobante al confirmar
-// una venta con ese medio de pago; Efectivo no.
+// requiereReferencia: Transferencia, Tarjeta y Addi/Esmiopción exigen número/código de
+// comprobante al confirmar una venta con ese medio de pago; Efectivo no.
 const mediosPago = [
   { nombre: 'Efectivo', requiereReferencia: 0, afectaEfectivo: 1 },
   { nombre: 'Transferencia', requiereReferencia: 1, afectaEfectivo: 0 },
   { nombre: 'Tarjeta débito/crédito', requiereReferencia: 1, afectaEfectivo: 0 },
+  { nombre: 'Addi/Esmiopción', requiereReferencia: 1, afectaEfectivo: 0 },
 ];
 
 module.exports = {

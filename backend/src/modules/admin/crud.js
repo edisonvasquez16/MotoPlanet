@@ -10,7 +10,13 @@ const idValido = (valor) => aEnteroPositivo(valor, 'id', { min: 1 });
 // `middlewareEscritura` (opcional): middleware aplicado SOLO a POST/PUT/DELETE (ej. restringir
 // a administrador cuando el router se monta con un rol de lectura más permisivo (vendedor), como
 // ocurre con el catálogo que el vendedor puede consultar pero no modificar).
-const crearCrud = ({ tabla, columnas, orden, normalizar, despuesDeGuardar, enriquecer, middlewareEscritura }) => {
+// `enriquecer(fila)`: añade datos derivados (no columnas de la tabla) a UNA fila, reutilizado
+// tanto al leer una sola fila (GET /:id) como tras crear/actualizar.
+// `enriquecerLista(filas)`: variante opcional para el LISTADO (GET /). Se mantiene separada de
+// `enriquecer` a propósito: algunos recursos (ej. productos) tienen un `enriquecer` costoso que
+// no conviene aplicar fila por fila sobre listados completos; así cada CRUD decide explícitamente
+// si quiere enriquecer también el listado, sin afectar el rendimiento de los demás.
+const crearCrud = ({ tabla, columnas, orden, normalizar, despuesDeGuardar, enriquecer, enriquecerLista, middlewareEscritura }) => {
   const router = Router();
   const soloEscritura = middlewareEscritura ? [middlewareEscritura] : [];
   const releer = async (id) => {
@@ -20,13 +26,14 @@ const crearCrud = ({ tabla, columnas, orden, normalizar, despuesDeGuardar, enriq
 
   router.get('/', async (req, res, next) => {
     try {
-      res.json({ datos: await listar(`SELECT * FROM ${tabla} ORDER BY ${orden}`) });
+      const filas = await listar(`SELECT * FROM ${tabla} ORDER BY ${orden}`);
+      res.json({ datos: enriquecerLista ? await enriquecerLista(filas) : filas });
     } catch (e) { next(e); }
   });
 
   router.get('/:id', async (req, res, next) => {
     try {
-      const fila = await obtener(`SELECT * FROM ${tabla} WHERE id = ?`, [idValido(req.params.id)]);
+      const fila = await releer(idValido(req.params.id));
       if (!fila) throw noEncontrado();
       res.json({ datos: fila });
     } catch (e) { next(e); }

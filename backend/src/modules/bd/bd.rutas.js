@@ -40,7 +40,10 @@ router.delete('/purgar', async (req, res, next) => {
     if (!coincide) throw new ErrorApi(401, 'CONTRASENA_INVALIDA', 'Contraseña incorrecta');
 
     await purgarTodo(req.usuario.id);
-    res.json({ mensaje: 'Todos los datos fueron eliminados. Solo se conservó tu usuario.' });
+    res.json({
+      mensaje:
+        'Se eliminaron los datos operativos. Se conservaron las categorías, los usuarios y los datos de la empresa (incluidas las sedes).',
+    });
   } catch (e) { next(e); }
 });
 

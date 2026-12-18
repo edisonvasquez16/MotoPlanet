@@ -1,4 +1,5 @@
 import { solicitar } from '../../services/apiClient'
+import { emitirCambioCotizaciones } from '../../shared/eventosAdmin'
 
 export const login = (email, password) => solicitar('/admin/auth/login', { metodo: 'POST', cuerpo: { email, password } })
 export const logout = () => solicitar('/admin/auth/logout', { metodo: 'POST' })
@@ -65,7 +66,20 @@ export const listarContactos = (params = {}, signal) => {
   return solicitar(`/admin/contactos${s ? `?${s}` : ''}`, { signal })
 }
 export const obtenerContacto = (id, signal) => solicitar(`/admin/contactos/${id}`, { signal })
+// Tras un cambio de estado exitoso el contacto puede haber salido (o no) de NUEVA, así que se
+// notifica al resto de la pestaña (p. ej. el indicador del menú) para que se actualice sin esperar
+// el polling.
 export const cambiarEstadoContacto = (id, estado, comentario) => solicitar(`/admin/contactos/${id}/estado`, { metodo: 'PATCH', cuerpo: { estado, comentario } })
+  .then((r) => { emitirCambioCotizaciones(); return r })
+
+// Cotización del contacto (productos consultados/acordados): agregar, editar cantidad/precio y
+// eliminar ítems. Ver contactos.admin.rutas.js para el contrato exacto (auto-transición a
+// COTIZADA al agregar el primer producto). Agregar el primer producto puede auto-transicionar el
+// contacto fuera de NUEVA, por eso se emite el aviso aquí también.
+export const agregarProductoContacto = (contactoId, cuerpo) => solicitar(`/admin/contactos/${contactoId}/productos`, { metodo: 'POST', cuerpo })
+  .then((r) => { emitirCambioCotizaciones(); return r })
+export const actualizarProductoContacto = (contactoId, itemId, cuerpo) => solicitar(`/admin/contactos/${contactoId}/productos/${itemId}`, { metodo: 'PATCH', cuerpo })
+export const eliminarProductoContacto = (contactoId, itemId) => solicitar(`/admin/contactos/${contactoId}/productos/${itemId}`, { metodo: 'DELETE' })
 
 // Ventas: registro administrativo RETROACTIVO de una venta ya acordada (nunca checkout en línea)
 export const listarVentas = (params = {}, signal) => {
@@ -73,12 +87,23 @@ export const listarVentas = (params = {}, signal) => {
   const s = q.toString()
   return solicitar(`/admin/ventas${s ? `?${s}` : ''}`, { signal })
 }
-export const confirmarVenta = (cuerpo) => solicitar('/admin/ventas', { metodo: 'POST', cuerpo })
+// Confirmar una venta puede auto-transicionar el contacto asociado desde NUEVA/EN_ATENCION a
+// VENTA_CONCRETADA en el backend, por lo que se notifica el posible cambio en el conteo.
 export const crearVenta = (cuerpo) => solicitar('/admin/ventas', { metodo: 'POST', cuerpo })
+  .then((r) => { emitirCambioCotizaciones(); return r })
 export const obtenerVenta = (id, signal) => solicitar(`/admin/ventas/${id}`, { signal })
 export const anularVenta = (id, motivo) => solicitar(`/admin/ventas/${id}/anular`, { metodo: 'POST', cuerpo: { motivo } })
 export const devolverItemsVenta = (id, cuerpo) => solicitar(`/admin/ventas/${id}/devoluciones`, { metodo: 'POST', cuerpo })
 export const obtenerComprobanteVenta = (id, signal) => solicitar(`/admin/ventas/${id}/comprobante`, { signal })
+
+// Borradores de "Nueva venta": persistencia del avance del formulario (sin tocar
+// inventario/caja/cartera), para poder salir a otra sección y continuar luego.
+export const listarBorradoresVenta = (sedeId, signal) =>
+  solicitar(`/admin/ventas/borradores${sedeId ? `?sedeId=${sedeId}` : ''}`, { signal })
+export const obtenerBorradorVenta = (id, signal) => solicitar(`/admin/ventas/borradores/${id}`, { signal })
+export const crearBorradorVenta = (cuerpo) => solicitar('/admin/ventas/borradores', { metodo: 'POST', cuerpo })
+export const actualizarBorradorVenta = (id, cuerpo) => solicitar(`/admin/ventas/borradores/${id}`, { metodo: 'PUT', cuerpo })
+export const eliminarBorradorVenta = (id) => solicitar(`/admin/ventas/borradores/${id}`, { metodo: 'DELETE' })
 
 // Sesión / sede activa (para administrador y vendedor)
 export const sedesDisponiblesSesion = (signal) => solicitar('/admin/sesion/sedes-disponibles', { signal })

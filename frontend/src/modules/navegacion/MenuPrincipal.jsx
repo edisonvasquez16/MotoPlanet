@@ -6,7 +6,7 @@ import {
 import MenuIcon from '@mui/icons-material/Menu'
 import CloseIcon from '@mui/icons-material/Close'
 import HomeIcon from '@mui/icons-material/Home'
-import PersonIcon from '@mui/icons-material/Person'
+import WhatsAppIcon from '@mui/icons-material/WhatsApp'
 import logo from '../../assets/MotoPlanetLogo.jpeg'
 import { useNavegacion } from './useNavegacion'
 import SubmenuCategoria from './SubmenuCategoria'
@@ -14,6 +14,8 @@ import ItemDrawerCategoria from './ItemDrawerCategoria'
 import BuscadorCabecera from './BuscadorCabecera'
 import BotonWhatsApp from '../whatsapp/BotonWhatsApp'
 import { mensajeGeneral } from '../whatsapp/whatsapp'
+import useFormularioWhatsApp from '../whatsapp/useFormularioWhatsApp'
+import FormularioContacto from '../whatsapp/FormularioContacto'
 import IndicadorConsulta from '../consulta/IndicadorConsulta'
 import { alfa } from '../../theme/tokens'
 
@@ -27,6 +29,8 @@ export default function MenuPrincipal() {
   const [abierto, setAbierto] = useState(false)
   const cerrar = () => setAbierto(false)
   const { secciones } = useNavegacion()
+  const { dialogoAbierto, cerrarDialogo, solicitar, confirmarDesdeFormulario, habilitado } = useFormularioWhatsApp()
+  const escribirWhatsApp = () => solicitar(() => mensajeGeneral())
 
   return (
     <AppBar position="sticky" color="secondary" component="header" elevation={0} sx={{ boxShadow: `0 2px 8px ${alfa.sombraHeader}` }}>
@@ -49,9 +53,9 @@ export default function MenuPrincipal() {
             <BotonWhatsApp mensaje={mensajeGeneral()} texto="WhatsApp" size="small" />
           </Box>
           <IndicadorConsulta />
-          <Tooltip title="Panel administrativo">
-            <IconButton component={Link} to="/admin/login" color="inherit" aria-label="Ingresar al panel administrativo" sx={{ width: 48, height: 48 }}>
-              <PersonIcon />
+          <Tooltip title="Escríbenos por WhatsApp">
+            <IconButton onClick={escribirWhatsApp} disabled={!habilitado} color="inherit" aria-label="Escribir por WhatsApp" sx={{ width: 48, height: 48 }}>
+              <WhatsAppIcon />
             </IconButton>
           </Tooltip>
         </Toolbar>
@@ -80,9 +84,9 @@ export default function MenuPrincipal() {
           </Box>
           <Stack direction="row" sx={{ flexShrink: 0 }}>
             <IndicadorConsulta />
-            <Tooltip title="Panel administrativo">
-              <IconButton component={Link} to="/admin/login" color="inherit" aria-label="Ingresar al panel administrativo" sx={{ width: 48, height: 48 }}>
-                <PersonIcon />
+            <Tooltip title="Escríbenos por WhatsApp">
+              <IconButton onClick={escribirWhatsApp} disabled={!habilitado} color="inherit" aria-label="Escribir por WhatsApp" sx={{ width: 48, height: 48 }}>
+                <WhatsAppIcon />
               </IconButton>
             </Tooltip>
           </Stack>
@@ -103,6 +107,7 @@ export default function MenuPrincipal() {
           {secciones.map((s) => <ItemDrawerCategoria key={s.slug} seccion={s} alNavegar={cerrar} />)}
         </List>
       </Drawer>
+      <FormularioContacto abierto={dialogoAbierto} onCerrar={cerrarDialogo} onConfirmar={confirmarDesdeFormulario} origen="menu_principal" />
     </AppBar>
   )
 }

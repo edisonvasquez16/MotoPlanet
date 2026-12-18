@@ -117,7 +117,7 @@ app.js                   Composición de Express; server.js arranca el servidor
 
 Flujo de una petición: `app.js` (CORS con credenciales, JSON ≤100 kB, cookies) → router del módulo → servicio → repositorio con **SQL parametrizado** → respuesta `{ datos }`. Cualquier `ErrorApi` termina en el manejador central con formato `{ "error": "mensaje", "codigo": "CODIGO" }`.
 
-**Modelo de datos** (ver `infra/db/esquema.sql`): `categorias`, `marcas`, `productos`, `producto_imagenes`, `producto_variantes` (una fila por talla, con `precio` y `disponible` opcionales que, si son `NULL`, toman el valor del producto; un producto sin variantes no maneja talla), `promociones`, `producto_promocion` (N:M), `eventos`, `tienda` (una sola fila con WhatsApp, dirección, horarios y contacto), `roles`, `usuarios_admin`. Los precios se guardan como enteros en COP.
+**Modelo de datos** (ver `infra/db/esquema.sql`): `categorias`, `marcas`, `productos`, `producto_imagenes`, `producto_variantes` (una fila por talla, con `precio` y `disponible` opcionales que, si son `NULL`, toman el valor del producto; un producto sin variantes no maneja talla), `promociones`, `producto_promocion` (N:M), `eventos`, `tienda` (una sola fila con WhatsApp, dirección, horarios y contacto), `roles`, `usuarios_admin`. Los precios se guardan como enteros en COP. `contactos.estado` es un enum de 6 valores: `NUEVA`, `EN_ATENCION` (transición manual libre entre ambas), `COTIZADA` (automático al agregar el primer producto cotizado), `VENTA_CONCRETADA` (automático al confirmarse una venta asociada), `NO_CONCRETADA` y `CANCELADA` (cierre manual desde `NUEVA`/`EN_ATENCION`/`COTIZADA`); `COTIZADA` y `VENTA_CONCRETADA` nunca se alcanzan por transición manual. `contacto_productos` (ítems cotizados de un contacto) agrega `cantidad` (entero, default 1) y `precio_unitario` (entero en COP, nullable; solo lo fija el vendedor/administrador desde el panel, nunca el público).
 
 **Precio efectivo**: si un producto tiene promociones vigentes se calcula el menor precio entre ellas (`porcentaje` o `precio fijo`), ver `shared/precios.js`. Los filtros `precioMin`/`precioMax` y el orden por precio usan este valor. `Descuentos` = productos con promoción vigente (no es categoría).
 
@@ -125,6 +125,7 @@ Flujo de una petición: `app.js` (CORS con credenciales, JSON ≤100 kB, cookies
 - Cookie `mp_sesion` `httpOnly`, `sameSite=lax`, `secure` en producción, firmada con HMAC-SHA256 y comparada en tiempo constante.
 - En cada petición se revalida el usuario en BD (respeta desactivaciones y cambios de rol).
 - Roles: `administrador` tiene acceso completo (catálogo, contenido, tienda, usuarios y BD); `vendedor` solo consulta el catálogo (categorías, subcategorías, marcas, colores, guías de tallas, productos) y opera el área comercial (inventario, contactos, ventas, medios de pago, dashboard comercial, caja y créditos), con las acciones sensibles (ajustes de stock, anulaciones, devoluciones, estado de contactos) restringidas dentro de cada módulo.
+- Desde `AdminContactos` (panel), el botón "Convertir en venta" navega a `/admin/ventas/nueva?contactoId=<id>`; `NuevaVenta` detecta ese parámetro y precarga el cliente y el carrito con la cotización del contacto (productos, cantidades y precios ya fijados), reutilizando el flujo completo de venta (inventario, IVA, pagos, créditos) sin lógica duplicada. Un contacto puede tener varias ventas/cotizaciones a lo largo del tiempo.
 - Login con límite de intentos (`express-rate-limit`), contraseñas con `bcrypt`.
 - Subida de imágenes con `multer`: solo JPG/PNG/WebP, tamaño máximo, nombre aleatorio (UUID) y verificación de la firma binaria del archivo.
 
@@ -185,8 +186,9 @@ modules/
 | CRUD `/promociones`, `/eventos` | `administrador` |
 | `GET/POST /productos/:id/imagenes`, `PUT/DELETE /imagenes/:id` | `administrador` |
 | `/hero-slides`: `GET /` (con `estadoReferencia` `ok`/`sin_referencia`/`no_vigente` y `nombreReferencia`), `GET /:id`, `POST /`, `PUT /:id`, `PATCH /:id/estado {activo}`, `PATCH /reordenar {ids}` (todos los ids, sin repetir), `DELETE /:id`, `POST /imagen` (multipart `imagen` → `{datos:{ruta}}`) | `administrador` |
+| `POST /contactos/:id/productos` (agrega producto cotizado: `productoId`, `cantidad` opcional, `precioUnitario` opcional, `nota`; dispara el paso automático a `COTIZADA`), `PATCH /contactos/:id/productos/:itemId` (edita cantidad/precio/nota), `DELETE /contactos/:id/productos/:itemId` | `administrador`, `vendedor` |
 | `/tienda`, `/usuarios` | `administrador` |
-| `DELETE /bd/purgar`, `GET/POST /bd/backups`, `POST /bd/backups/:archivo/restaurar` | `administrador` |
+| `DELETE /bd/purgar` (borra datos operativos/transaccionales; conserva categorías/subcategorías, todos los usuarios y roles, y los datos de la empresa con sus sedes), `GET/POST /bd/backups`, `POST /bd/backups/:archivo/restaurar` | `administrador` |
 
 Panel web en `/admin` (login en `/admin/login`); las páginas se cargan en diferido y `tienda`/`usuarios` están protegidas por `SoloAdministrador`.
 

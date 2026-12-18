@@ -109,7 +109,17 @@ test('purgar con contraseña incorrecta responde 401 (sin borrar datos)', async 
   assert.strictEqual(despues.total, antes.total);
 });
 
-test('purgar con confirmación y contraseña correctas elimina todo excepto el usuario y su rol', async () => {
+test('purgar con confirmación y contraseña correctas elimina los datos operativos y conserva categorías, usuarios y datos de la empresa', async () => {
+  const conteoPreservadoAntes = {};
+  for (const tabla of ['categorias', 'subcategorias', 'sedes', 'tienda']) {
+    const { total } = await obtener(`SELECT COUNT(*) AS total FROM ${tabla}`);
+    conteoPreservadoAntes[tabla] = total;
+    assert.ok(total > 0, `la tabla ${tabla} debería tener datos sembrados antes de purgar`);
+  }
+  const usuariosAntes = await listar('SELECT id, email FROM usuarios_admin');
+  assert.ok(usuariosAntes.length >= 2, 'debería haber al menos el admin y el vendedor sembrados');
+  const rolesAntes = await listar('SELECT nombre FROM roles');
+
   const respuesta = await fetch(`${urlBase}/api/admin/bd/purgar`, {
     method: 'DELETE',
     headers: { 'Content-Type': 'application/json', Cookie: await cookieDeAdmin() },
@@ -120,23 +130,30 @@ test('purgar con confirmación y contraseña correctas elimina todo excepto el u
   assert.ok(json.mensaje);
 
   const tablas = [
-    'categorias', 'subcategorias', 'marcas', 'colores', 'productos', 'producto_colores',
+    'marcas', 'colores', 'productos', 'producto_colores',
     'producto_variantes', 'producto_imagenes', 'promociones', 'eventos', 'hero_slides',
-    'inventario', 'movimientos_inventario', 'contactos', 'ventas', 'venta_items', 'sedes',
-    'tienda', 'cajas', 'medios_pago', 'guias_tallas',
+    'inventario', 'movimientos_inventario', 'contactos', 'ventas', 'venta_items',
+    'cajas', 'medios_pago', 'guias_tallas',
   ];
   for (const tabla of tablas) {
     const { total } = await obtener(`SELECT COUNT(*) AS total FROM ${tabla}`);
     assert.strictEqual(total, 0, `la tabla ${tabla} debería quedar vacía`);
   }
 
+  for (const tabla of ['categorias', 'subcategorias', 'sedes', 'tienda']) {
+    const { total } = await obtener(`SELECT COUNT(*) AS total FROM ${tabla}`);
+    assert.strictEqual(total, conteoPreservadoAntes[tabla], `la tabla ${tabla} debería conservar sus datos`);
+  }
+
   const usuarios = await listar('SELECT * FROM usuarios_admin');
-  assert.strictEqual(usuarios.length, 1);
-  assert.strictEqual(usuarios[0].email, adminInicial.email.toLowerCase());
+  assert.strictEqual(usuarios.length, usuariosAntes.length);
+  assert.ok(usuarios.some((u) => u.email === adminInicial.email.toLowerCase()));
+  assert.ok(usuarios.some((u) => u.email === VENDEDOR_EMAIL.toLowerCase()), 'el vendedor sembrado debería seguir existiendo tras la purga');
 
   const roles = await listar('SELECT * FROM roles');
-  assert.strictEqual(roles.length, 1);
-  assert.strictEqual(roles[0].nombre, 'administrador');
+  assert.strictEqual(roles.length, rolesAntes.length);
+  assert.ok(roles.some((r) => r.nombre === 'administrador'));
+  assert.ok(roles.some((r) => r.nombre === 'vendedor'));
 });
 
 // Helper: obtiene la cookie de sesión actual del adminCliente (ya autenticado en test.before)

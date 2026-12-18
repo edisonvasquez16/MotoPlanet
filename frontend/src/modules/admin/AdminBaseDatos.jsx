@@ -79,8 +79,8 @@ export default function AdminBaseDatos() {
     setErrorPurga('')
     setPurgando(true)
     try {
-      await purgarBaseDatos(confirmacion, password)
-      avisar('Todos los datos fueron eliminados correctamente.')
+      const respuesta = await purgarBaseDatos(confirmacion, password)
+      avisar(respuesta?.mensaje || 'Se eliminaron los datos operativos correctamente.')
       setDialogoPurga(false)
       setTimeout(() => window.location.reload(), 1200)
     } catch (err) {
@@ -154,7 +154,7 @@ export default function AdminBaseDatos() {
       <Stack spacing={1}>
         <Typography variant="h6" component="h2" color="error">Eliminar todos los datos</Typography>
         <Typography variant="body2" color="text.secondary">
-          Esta acción borra permanentemente todo el contenido de la base de datos (productos, ventas, contactos, etc.), dejando únicamente tu usuario de sesión. No se puede deshacer.
+          Esta acción borra permanentemente los datos operativos (productos, ventas, contactos, inventario, promociones, eventos, etc.). Se conservan las categorías, los usuarios del panel y los datos de la empresa (incluidas las sedes). No se puede deshacer.
         </Typography>
         <Box>
           <Button
@@ -183,7 +183,7 @@ export default function AdminBaseDatos() {
         key={dialogoPurgaClave}
         abierto={dialogoPurga}
         titulo="Eliminar todos los datos"
-        mensaje='Esta acción es irreversible: se eliminará permanentemente todo el contenido (productos, ventas, contactos, promociones, etc.), dejando únicamente tu usuario de sesión. Para continuar, escribe el texto exacto y tu contraseña de administrador.'
+        mensaje='Esta acción es irreversible: se eliminarán permanentemente los datos operativos (productos, ventas, contactos, inventario, promociones, eventos, etc.). Se conservarán las categorías, los usuarios del panel y los datos de la empresa (incluidas las sedes). Para continuar, escribe el texto exacto y tu contraseña de administrador.'
         textoRequerido={TEXTO_PURGA}
         textoConfirmar="Eliminar todo"
         error={errorPurga}

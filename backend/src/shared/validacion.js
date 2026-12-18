@@ -58,7 +58,15 @@ const bandera = (valor, defecto = 0) => {
   return valor === true || valor === 1 || valor === '1' ? 1 : 0;
 };
 
+// Número decimal opcional dentro de un rango (ej. porcentajes). null si no viene valor.
+const decimalOpcional = (valor, nombre, min = 0, max = 100) => {
+  if (valor === undefined || valor === null || valor === '') return null;
+  const n = Number(valor);
+  if (Number.isNaN(n) || n < min || n > max) throw validacion(`El campo ${nombre} debe ser un número entre ${min} y ${max}`);
+  return n;
+};
+
 module.exports = {
   aEnteroPositivo, aBooleano, esFechaIso, hoyIso, slugificar,
-  validacion, textoRequerido, textoOpcional, enteroOpcional, bandera,
+  validacion, textoRequerido, textoOpcional, enteroOpcional, bandera, decimalOpcional,
 };

@@ -2,7 +2,7 @@ const bcrypt = require('bcrypt');
 const { crearCrud, idValido } = require('./crud');
 const { ejecutar, obtener, listar } = require('../../infra/db/conexion');
 const {
-  validacion, textoRequerido, textoOpcional, enteroOpcional, bandera, slugificar, esFechaIso,
+  validacion, textoRequerido, textoOpcional, enteroOpcional, bandera, slugificar, esFechaIso, decimalOpcional,
 } = require('../../shared/validacion');
 const { Router } = require('express');
 const { noEncontrado, ErrorApi } = require('../../shared/errores');
@@ -605,10 +605,23 @@ const sincronizarYEvaluarPromocion = async (promocionId, cuerpo, req) => {
   await evaluarPerdidaPromocion(promocionId, req?.usuario?.id ?? null);
 };
 
+// Añade a una fila de promoción el array `productos` (ids) desde producto_promocion.
+// Se usa tanto al leer una sola promoción (GET /:id, tras crear/actualizar) como en el listado,
+// para que el formulario de admin pueda mostrar los productos asociados sin depender de la
+// API pública (que solo expone promociones ACTIVAS y vigentes).
+const enriquecerPromocion = async (fila) => {
+  if (!fila) return fila;
+  const ids = (await listar('SELECT producto_id FROM producto_promocion WHERE promocion_id = ?', [fila.id]))
+    .map((f) => f.producto_id);
+  return { ...fila, productos: ids };
+};
+
 const promociones = crearCrud({
   tabla: 'promociones',
   columnas: ['titulo', 'descripcion', 'tipo', 'valor', 'condiciones', 'fecha_inicio', 'fecha_fin', 'activa', 'destacada'],
   orden: 'fecha_fin DESC',
+  enriquecer: enriquecerPromocion,
+  enriquecerLista: (filas) => Promise.all(filas.map(enriquecerPromocion)),
   despuesDeGuardar: sincronizarYEvaluarPromocion,
   normalizar: (b, actual) => {
     const tipo = b.tipo ?? actual?.tipo;
@@ -736,16 +749,20 @@ tienda.put('/', async (req, res, next) => {
       nit: textoOpcional(b.nit ?? actual?.nit, 'nit', 30),
       razon_social: textoOpcional(b.razonSocial ?? actual?.razon_social, 'razonSocial', 200),
       logo_ruta: textoOpcional(b.logoRuta ?? actual?.logo_ruta, 'logoRuta', 300),
+      calcula_iva: bandera(b.calculaIva, actual?.calcula_iva ?? 0),
+      iva_porcentaje_general: decimalOpcional(b.ivaPorcentajeGeneral, 'ivaPorcentajeGeneral', 0, 100) ?? actual?.iva_porcentaje_general ?? null,
     };
     if (v.mapa_url && !/^https:\/\//.test(v.mapa_url)) throw validacion('mapa_url debe empezar por https://');
     await ejecutar(
-      `INSERT INTO tienda (id, nombre, whatsapp, telefono, direccion, ciudad, horarios, mapa_url, descripcion, nit, razon_social, logo_ruta)
-       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO tienda (id, nombre, whatsapp, telefono, direccion, ciudad, horarios, mapa_url, descripcion, nit, razon_social, logo_ruta, calcula_iva, iva_porcentaje_general)
+       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET nombre = excluded.nombre, whatsapp = excluded.whatsapp, telefono = excluded.telefono,
          direccion = excluded.direccion, ciudad = excluded.ciudad, horarios = excluded.horarios,
          mapa_url = excluded.mapa_url, descripcion = excluded.descripcion,
-         nit = excluded.nit, razon_social = excluded.razon_social, logo_ruta = excluded.logo_ruta`,
-      [v.nombre, v.whatsapp, v.telefono, v.direccion, v.ciudad, v.horarios, v.mapa_url, v.descripcion, v.nit, v.razon_social, v.logo_ruta]);
+         nit = excluded.nit, razon_social = excluded.razon_social, logo_ruta = excluded.logo_ruta,
+         calcula_iva = excluded.calcula_iva, iva_porcentaje_general = excluded.iva_porcentaje_general`,
+      [v.nombre, v.whatsapp, v.telefono, v.direccion, v.ciudad, v.horarios, v.mapa_url, v.descripcion, v.nit, v.razon_social, v.logo_ruta,
+        v.calcula_iva, v.iva_porcentaje_general]);
     res.json({ datos: await obtener('SELECT * FROM tienda WHERE id = 1') });
   } catch (e) { next(e); }
 });

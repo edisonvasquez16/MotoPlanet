@@ -26,6 +26,7 @@ export const rutasAdmin = [
               { path: 'inventario', lazy: async () => ({ Component: (await import('./AdminInventario')).default }) },
               { path: 'contactos', lazy: async () => ({ Component: (await import('./AdminContactos')).default }) },
               { path: 'ventas/nueva', lazy: async () => ({ Component: (await import('./ventas/NuevaVenta')).default }) },
+              { path: 'ventas/pendientes', lazy: async () => ({ Component: (await import('./ventas/VentasPendientes')).default }) },
               { path: 'ventas', lazy: async () => ({ Component: (await import('./ventas/AdminVentas')).default }) },
               { path: 'ventas/:id/comprobante', lazy: async () => ({ Component: (await import('./ventas/ComprobanteVenta')).default }) },
               { path: 'dashboard-comercial', lazy: async () => ({ Component: (await import('./DashboardComercial')).default }) },

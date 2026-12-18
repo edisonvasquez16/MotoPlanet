@@ -6,6 +6,7 @@ import useDatos from '../../../shared/useDatos'
 import { Estado } from '../../../shared/Estados'
 import { obtenerComprobanteVenta } from '../servicioAdmin'
 import { formatearPrecio } from '../../../shared/formato'
+import logoMotoPlanet from '../../../assets/MotoPlanetLogo.jpeg'
 
 // Vista imprimible del comprobante interno de una venta. Usa window.print() sin dependencias
 // nuevas; los estilos @media print ocultan los botones de acción al imprimir.
@@ -14,6 +15,7 @@ export default function ComprobanteVenta() {
   const navegar = useNavigate()
   const { datos, cargando, error, recargar } = useDatos((s) => obtenerComprobanteVenta(id, s), [id])
   const c = datos?.datos
+  const tieneIva = (c?.items ?? []).some((it) => it.ivaValor > 0) || Number(c?.totalIva) > 0
 
   return (
     <Box sx={{ maxWidth: 680, mx: 'auto' }}>
@@ -24,15 +26,25 @@ export default function ComprobanteVenta() {
       <Estado cargando={cargando} error={error} onReintentar={recargar} vacio={!c} textoVacio="Comprobante no encontrado.">
         {c && (
           <Paper variant="outlined" sx={{ p: 3 }} id="comprobante-imprimible">
+            <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, mb: 1.5 }}>
+              <Box
+                component="img"
+                src={logoMotoPlanet}
+                alt="MotoPlanet"
+                sx={{ width: 68, height: 68, objectFit: 'contain', flexShrink: 0 }}
+              />
+              <Stack spacing={0.2} sx={{ textAlign: 'right' }}>
+                <Typography variant="subtitle1" sx={{ fontWeight: 700, lineHeight: 1.2 }}>{c.tienda?.nombre}</Typography>
+                {c.tienda?.razonSocial && <Typography variant="caption">{c.tienda.razonSocial}</Typography>}
+                {c.tienda?.nit && <Typography variant="caption">NIT: {c.tienda.nit}</Typography>}
+                {c.tienda?.direccion && <Typography variant="caption">{c.tienda.direccion}</Typography>}
+                <Typography variant="caption">Sede: {c.sede?.nombre}{c.sede?.direccion ? ` · ${c.sede.direccion}` : ''}</Typography>
+              </Stack>
+            </Box>
+
             <Typography align="center" variant="subtitle2" sx={{ fontWeight: 700, bgcolor: 'warning.light', color: 'warning.contrastText', p: 1, borderRadius: 1, mb: 2 }}>
               COMPROBANTE INTERNO DE VENTA — NO ES FACTURA ELECTRÓNICA NI DOCUMENTO FISCAL
             </Typography>
-
-            <Typography align="center" variant="h6">{c.tienda?.nombre}</Typography>
-            {c.tienda?.razonSocial && <Typography align="center" variant="body2">{c.tienda.razonSocial}</Typography>}
-            {c.tienda?.nit && <Typography align="center" variant="body2">NIT: {c.tienda.nit}</Typography>}
-            {c.tienda?.direccion && <Typography align="center" variant="body2">{c.tienda.direccion}</Typography>}
-            <Typography align="center" variant="body2" sx={{ mb: 2 }}>Sede: {c.sede?.nombre}{c.sede?.direccion ? ` · ${c.sede.direccion}` : ''}</Typography>
 
             <Divider sx={{ my: 1.5 }} />
 
@@ -57,16 +69,37 @@ export default function ComprobanteVenta() {
                   <TableCell align="right">Precio</TableCell>
                   <TableCell align="right">Desc.</TableCell>
                   <TableCell align="right">Subtotal</TableCell>
+                  {tieneIva && (
+                    <>
+                      <TableCell align="right" sx={{ px: 0.5 }}>Base</TableCell>
+                      <TableCell align="right" sx={{ px: 0.5 }}>% IVA</TableCell>
+                      <TableCell align="right" sx={{ px: 0.5 }}>IVA</TableCell>
+                    </>
+                  )}
                 </TableRow>
               </TableHead>
               <TableBody>
                 {(c.items ?? []).map((it, i) => (
                   <TableRow key={i}>
-                    <TableCell>{it.productoNombre}</TableCell>
+                    <TableCell>
+                      {it.productoNombre}
+                      {(it.colorNombre || it.talla) && (
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          {[it.colorNombre, it.talla].filter(Boolean).join(' · ')}
+                        </Typography>
+                      )}
+                    </TableCell>
                     <TableCell align="right">{it.cantidad}</TableCell>
                     <TableCell align="right">{formatearPrecio(it.precioUnitario)}</TableCell>
                     <TableCell align="right">{formatearPrecio(it.descuentoUnitario)}</TableCell>
                     <TableCell align="right">{formatearPrecio(it.cantidad * (it.precioUnitario - it.descuentoUnitario))}</TableCell>
+                    {tieneIva && (
+                      <>
+                        <TableCell align="right" sx={{ px: 0.5 }}>{formatearPrecio(it.baseGravable)}</TableCell>
+                        <TableCell align="right" sx={{ px: 0.5 }}>{it.ivaPorcentaje}%</TableCell>
+                        <TableCell align="right" sx={{ px: 0.5 }}>{formatearPrecio(it.ivaValor)}</TableCell>
+                      </>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>
@@ -83,6 +116,12 @@ export default function ComprobanteVenta() {
             ))}
 
             <Divider sx={{ my: 1.5 }} />
+            {tieneIva && (
+              <>
+                <Typography align="right" variant="body2">Subtotal / base gravable: {formatearPrecio(c.subtotalBase)}</Typography>
+                <Typography align="right" variant="body2">Total IVA: {formatearPrecio(c.totalIva)}</Typography>
+              </>
+            )}
             <Typography align="right" variant="h6">Total: {formatearPrecio(c.total)}</Typography>
           </Paper>
         )}

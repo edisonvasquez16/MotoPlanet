@@ -33,6 +33,7 @@ export default function DetalleCierreCaja() {
                 <Grid size={{ xs: 6, sm: 3 }}><Typography variant="body2" color="text.secondary">Efectivo</Typography><Typography>{formatearPrecio(detalle.total_efectivo_snapshot ?? 0)}</Typography></Grid>
                 <Grid size={{ xs: 6, sm: 3 }}><Typography variant="body2" color="text.secondary">Transferencia</Typography><Typography>{formatearPrecio(detalle.total_transferencia_snapshot ?? 0)}</Typography></Grid>
                 <Grid size={{ xs: 6, sm: 3 }}><Typography variant="body2" color="text.secondary">Tarjeta</Typography><Typography>{formatearPrecio(detalle.total_tarjeta_snapshot ?? 0)}</Typography></Grid>
+                <Grid size={{ xs: 6, sm: 3 }}><Typography variant="body2" color="text.secondary">Addi/Esmiopción</Typography><Typography>{formatearPrecio(detalle.total_addi_snapshot ?? 0)}</Typography></Grid>
                 <Grid size={{ xs: 6, sm: 3 }}><Typography variant="body2" color="text.secondary">Ingresos</Typography><Typography>{formatearPrecio(detalle.total_ingresos_snapshot ?? 0)}</Typography></Grid>
                 <Grid size={{ xs: 6, sm: 3 }}><Typography variant="body2" color="text.secondary">Retiros</Typography><Typography>{formatearPrecio(detalle.total_retiros_snapshot ?? 0)}</Typography></Grid>
                 <Grid size={{ xs: 6, sm: 3 }}><Typography variant="body2" color="text.secondary">Efectivo esperado</Typography><Typography>{formatearPrecio(detalle.efectivo_esperado_snapshot ?? 0)}</Typography></Grid>

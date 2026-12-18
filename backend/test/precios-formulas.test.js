@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const {
-  calcularUtilidad, calcularMargen, calcularPerdidaUnidad, UMBRAL_MARGEN_BAJO,
+  calcularUtilidad, calcularMargen, calcularPerdidaUnidad, UMBRAL_MARGEN_BAJO, repartirPrecioFijoCombo,
 } = require('../src/shared/precios');
 
 test('calcularUtilidad: null si falta costo o venta; resta simple en caso normal', () => {
@@ -31,4 +31,29 @@ test('calcularPerdidaUnidad: null si falta costo; positivo = pérdida, negativo/
   assert.strictEqual(calcularPerdidaUnidad(100, 60), 40); // vende 40 por debajo del costo: pérdida
   assert.strictEqual(calcularPerdidaUnidad(60, 100), -40); // rentable
   assert.strictEqual(calcularPerdidaUnidad(60, 60), 0); // ni pérdida ni ganancia
+});
+
+test('repartirPrecioFijoCombo: reparte proporcionalmente y la suma cuadra exacto con el precio fijo', () => {
+  // Casco $320.000 y guantes $80.000 (suma $400.000), combo a $50.000:
+  // casco = 320000/400000 * 50000 = 40000; guantes = 80000/400000 * 50000 = 10000
+  const reparto = repartirPrecioFijoCombo(
+    [{ id: 1, precioBase: 320000 }, { id: 2, precioBase: 80000 }], 50000);
+  assert.strictEqual(reparto.get(1), 40000);
+  assert.strictEqual(reparto.get(2), 10000);
+  assert.strictEqual(reparto.get(1) + reparto.get(2), 50000);
+});
+
+test('repartirPrecioFijoCombo: el último ítem absorbe el residuo exacto del redondeo', () => {
+  // 3 productos de igual precio base (100000 c/u) repartiendo 100000: cada tercio es 33333.33...
+  const reparto = repartirPrecioFijoCombo(
+    [{ id: 1, precioBase: 100000 }, { id: 2, precioBase: 100000 }, { id: 3, precioBase: 100000 }], 100000);
+  const suma = reparto.get(1) + reparto.get(2) + reparto.get(3);
+  assert.strictEqual(suma, 100000); // sin desfase por acumulación de redondeos
+});
+
+test('repartirPrecioFijoCombo: productos sin precioBase quedan fuera del reparto (null)', () => {
+  const reparto = repartirPrecioFijoCombo(
+    [{ id: 1, precioBase: 300000 }, { id: 2, precioBase: null }], 50000);
+  assert.strictEqual(reparto.get(1), 50000); // absorbe todo el precio fijo él solo
+  assert.strictEqual(reparto.get(2), null); // sin precio base, no participa
 });

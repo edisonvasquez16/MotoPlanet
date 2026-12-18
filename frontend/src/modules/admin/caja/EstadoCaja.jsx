@@ -130,11 +130,12 @@ export default function EstadoCaja() {
               <Grid container spacing={1.5} sx={{ mb: 2 }}>
                 <Grid size={{ xs: 6, sm: 3 }}><TarjetaTotal titulo="Efectivo esperado" valor={estado.totales.efectivoEsperado} color="accent.dark" /></Grid>
                 <Grid size={{ xs: 6, sm: 3 }}><TarjetaTotal titulo="Total ventas" valor={estado.totales.totalVentas} /></Grid>
-                <Grid size={{ xs: 6, sm: 3 }}><TarjetaTotal titulo="Efectivo" valor={estado.totales.totalEfectivo} /></Grid>
-                <Grid size={{ xs: 6, sm: 3 }}><TarjetaTotal titulo="Transferencia" valor={estado.totales.totalTransferencia} /></Grid>
-                <Grid size={{ xs: 6, sm: 3 }}><TarjetaTotal titulo="Tarjeta" valor={estado.totales.totalTarjeta} /></Grid>
-                <Grid size={{ xs: 6, sm: 3 }}><TarjetaTotal titulo="Ingresos" valor={estado.totales.totalIngresos} color="success.main" /></Grid>
-                <Grid size={{ xs: 6, sm: 3 }}><TarjetaTotal titulo="Retiros" valor={estado.totales.totalRetiros} color="error.main" /></Grid>
+                <Grid size={{ xs: 6, sm: 2.4 }}><TarjetaTotal titulo="Efectivo" valor={estado.totales.totalEfectivo} /></Grid>
+                <Grid size={{ xs: 6, sm: 2.4 }}><TarjetaTotal titulo="Transferencia" valor={estado.totales.totalTransferencia} /></Grid>
+                <Grid size={{ xs: 6, sm: 2.4 }}><TarjetaTotal titulo="Tarjeta" valor={estado.totales.totalTarjeta} /></Grid>
+                <Grid size={{ xs: 6, sm: 2.4 }}><TarjetaTotal titulo="Addi/Esmiopción" valor={estado.totales.totalAddi} /></Grid>
+                <Grid size={{ xs: 6, sm: 2.4 }}><TarjetaTotal titulo="Ingresos" valor={estado.totales.totalIngresos} color="success.main" /></Grid>
+                <Grid size={{ xs: 6, sm: 2.4 }}><TarjetaTotal titulo="Retiros" valor={estado.totales.totalRetiros} color="error.main" /></Grid>
               </Grid>
 
               <Divider sx={{ my: 2 }} />

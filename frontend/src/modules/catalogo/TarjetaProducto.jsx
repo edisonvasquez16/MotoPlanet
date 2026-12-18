@@ -81,7 +81,11 @@ export default function TarjetaProducto({ producto }) {
           exponerSolicitar={(solicitar) => { solicitarWhatsAppRef.current = solicitar }}
           armarMensaje={armarMensaje}
           etiqueta={`Consultar: ${nombre}`} origen="tarjeta_producto"
-          productos={[{ productoId: producto.id, productoColorId: colorElegido?.productoColorId ?? null }]}
+          productos={[{
+            productoId: producto.id,
+            productoColorId: colorElegido?.productoColorId ?? null,
+            productoVarianteId: colorElegido?.variantes?.find((v) => v.talla === tallaElegida)?.id ?? null,
+          }]}
           sx={{ width: 36, height: 36, '& svg': { fontSize: 18 } }}
         />
         <BotonAgregarConsulta producto={producto} compacto sx={{ width: 36, height: 36, '& svg': { fontSize: 18 } }} />

@@ -30,7 +30,11 @@ export default function BannerPromociones({ limite = 3, estado, excluir = [], co
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>Vigente hasta {formatearFecha(p.fechaFin)}</Typography>
               </Box>
               <Stack sx={{ mt: 'auto' }}>
-                <BotonWhatsApp armarMensaje={(nombre) => mensajePromocion(p, nombre)} texto="Consultar" fullWidth origen="promocion" />
+                <BotonWhatsApp
+                  armarMensaje={(nombre) => mensajePromocion(p, nombre)}
+                  texto="Consultar" fullWidth origen="promocion"
+                  productos={(p.productos ?? []).map((prod) => ({ productoId: prod.id, nota: `Promoción: ${p.titulo}` }))}
+                />
               </Stack>
             </Paper>
           </Grid>

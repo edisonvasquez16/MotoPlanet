@@ -219,6 +219,11 @@ CREATE INDEX IF NOT EXISTS idx_eventos_fecha ON eventos(fecha_inicio);
 -- Datos generales de la tienda (fila única: id = 1).
 -- Columnas nit, razon_social y logo_ruta se agregan de forma idempotente vía ALTER TABLE
 -- (ver iniciar.js, SQLite no soporta "ADD COLUMN IF NOT EXISTS"), usadas en comprobantes de venta.
+-- Columnas nuevas agregadas de forma idempotente en iniciar.js (ver agregarColumnaSiNoExiste):
+--   calcula_iva INTEGER NOT NULL DEFAULT 0 CHECK (calcula_iva IN (0,1)) — activa el cálculo de
+--   IVA en la facturación de ventas (desactivado por defecto, no rompe el comportamiento actual).
+--   iva_porcentaje_general REAL CHECK (... 0-100) — tarifa general heredable por cada ítem de
+--   venta (editable individualmente al confirmar la venta).
 CREATE TABLE IF NOT EXISTS tienda (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   nombre TEXT NOT NULL,
@@ -351,11 +356,21 @@ CREATE INDEX IF NOT EXISTS idx_movimientos_inventario ON movimientos_inventario(
 
 -- CRM mínimo de contactos de WhatsApp. Registro informativo de consultas/seguimiento;
 -- no implica ninguna venta en línea.
+-- NOTA (migración de estados, ver plan .specs/plan.contactos-cotizacion-venta.md):
+-- el CHECK de `estado` quedó fijado en la definición de columna con los valores históricos
+-- ('ABIERTO', 'INCONCLUSO', 'CERRADO') porque SQLite no soporta modificar un CHECK de columna
+-- sin recrear la tabla completa. El enum vigente del negocio es ahora:
+--   'NUEVA', 'EN_ATENCION', 'COTIZADA', 'VENTA_CONCRETADA', 'NO_CONCRETADA'
+-- Esa validación real vive en la capa de aplicación (array `ESTADOS` en
+-- `contactos.admin.rutas.js`), igual que ya ocurría con el enum anterior; el CHECK de esta
+-- columna queda obsoleto/no restrictivo para los valores nuevos y se mantiene documentado aquí
+-- en vez de recrear la tabla. La migración de datos de los valores viejos a los nuevos ocurre
+-- de forma idempotente en `iniciar.js` (agregarColumnasNuevas).
 CREATE TABLE IF NOT EXISTS contactos (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   nombre TEXT NOT NULL,
   telefono TEXT NOT NULL,
-  estado TEXT NOT NULL DEFAULT 'ABIERTO' CHECK (estado IN ('ABIERTO', 'INCONCLUSO', 'CERRADO')),
+  estado TEXT NOT NULL DEFAULT 'NUEVA',
   origen TEXT,
   sede_id INTEGER REFERENCES sedes(id),
   observaciones TEXT,
@@ -366,6 +381,9 @@ CREATE INDEX IF NOT EXISTS idx_contactos_estado ON contactos(estado, creado_en);
 CREATE INDEX IF NOT EXISTS idx_contactos_telefono ON contactos(telefono);
 
 -- Productos/variantes consultados por el contacto.
+-- `cantidad`/`precio_unitario` (agregadas vía agregarColumnaSiNoExiste en iniciar.js): permiten
+-- tratar el contacto como una cotización real (subtotal/total por ítem). `precio_unitario` es
+-- nullable porque el público nunca lo fija; solo el vendedor lo completa durante la atención.
 CREATE TABLE IF NOT EXISTS contacto_productos (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   contacto_id INTEGER NOT NULL REFERENCES contactos(id) ON DELETE CASCADE,
@@ -419,7 +437,14 @@ CREATE TABLE IF NOT EXISTS ventas (
 CREATE INDEX IF NOT EXISTS idx_ventas_sede ON ventas(sede_id, fecha);
 CREATE INDEX IF NOT EXISTS idx_ventas_contacto ON ventas(contacto_id);
 
--- Columna descuento_unitario se agrega de forma idempotente vía ALTER TABLE (ver iniciar.js).
+-- Columnas nuevas agregadas de forma idempotente vía ALTER TABLE (ver iniciar.js):
+--   descuento_unitario INTEGER NOT NULL DEFAULT 0 CHECK (descuento_unitario >= 0)
+--   iva_porcentaje REAL CHECK (... 0-100) — tarifa de IVA aplicada a este ítem (hereda la
+--   general de tienda al confirmar la venta, editable individualmente); snapshot histórico.
+--   base_gravable INTEGER CHECK (base_gravable IS NULL OR base_gravable >= 0) — parte del
+--   precio final que no corresponde a IVA (precio_final - iva_valor).
+--   iva_valor INTEGER CHECK (iva_valor IS NULL OR iva_valor >= 0) — IVA incluido en el precio
+--   final del ítem (no se suma al total; el total de la venta no cambia).
 CREATE TABLE IF NOT EXISTS venta_items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   venta_id INTEGER NOT NULL REFERENCES ventas(id) ON DELETE CASCADE,
@@ -511,6 +536,9 @@ CREATE TABLE IF NOT EXISTS sesiones_caja (
   total_retiros_snapshot INTEGER,
   efectivo_esperado_snapshot INTEGER
 );
+-- `total_addi_snapshot`: columna agregada después del CREATE TABLE original, de forma
+-- idempotente vía agregarColumnaSiNoExiste en iniciar.js. Congela al cierre el total pagado
+-- con el medio "Addi/Esmiopción", igual que las demás columnas *_snapshot ya definidas arriba.
 -- Índice único parcial: barrera real contra dos sesiones ABIERTA simultáneas de la misma caja.
 CREATE UNIQUE INDEX IF NOT EXISTS ux_sesiones_caja_abierta ON sesiones_caja(caja_id) WHERE estado = 'ABIERTA';
 CREATE INDEX IF NOT EXISTS idx_sesiones_caja_sede ON sesiones_caja(sede_id, estado);
@@ -572,6 +600,33 @@ CREATE TABLE IF NOT EXISTS venta_creditos_aplicados (
   valor_aplicado INTEGER NOT NULL CHECK (valor_aplicado > 0)
 );
 CREATE INDEX IF NOT EXISTS idx_venta_creditos_aplicados_venta ON venta_creditos_aplicados(venta_id);
+
+-- Borradores del formulario "Nueva venta" (POS interno admin), para que un vendedor pueda
+-- guardar el avance, salir a otra sección y continuar luego. Es SOLO un snapshot JSON editable:
+-- NUNCA afecta inventario, caja, cartera ni contabilidad, y es completamente independiente de
+-- las tablas `ventas`/`venta_items` (el registro retroactivo real de una venta confirmada).
+-- `usuario_admin_id`: dueño del borrador, evita que otro usuario lo sobrescriba sin querer.
+-- `contacto_id`: trazabilidad opcional con la cotización/consulta de WhatsApp de origen.
+-- `datos_json`: snapshot completo del formulario (carrito con producto/color/variante/
+-- cantidad/precio/descuento/iva, cliente -contacto o ocasional-, pagos parciales, créditos
+-- seleccionados, atendidoPorId, observaciones, etc.), tal como lo maneja NuevaVenta.jsx.
+-- Convención al confirmar la venta: el borrador usado se marca `estado = 'DESCARTADO'` (no se
+-- elimina, para trazabilidad); la creación de la venta real sigue pasando, sin cambios, por el
+-- flujo transaccional existente de POST /api/admin/ventas.
+CREATE TABLE IF NOT EXISTS venta_borradores (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  usuario_admin_id INTEGER NOT NULL REFERENCES usuarios_admin(id),
+  sede_id INTEGER REFERENCES sedes(id),
+  contacto_id INTEGER REFERENCES contactos(id),
+  canal TEXT,
+  datos_json TEXT NOT NULL,
+  estado TEXT NOT NULL DEFAULT 'BORRADOR' CHECK (estado IN ('BORRADOR', 'DESCARTADO')),
+  creado_en TEXT NOT NULL DEFAULT (datetime('now')),
+  actualizado_en TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_venta_borradores_usuario ON venta_borradores(usuario_admin_id);
+CREATE INDEX IF NOT EXISTS idx_venta_borradores_sede ON venta_borradores(sede_id);
+CREATE INDEX IF NOT EXISTS idx_venta_borradores_estado ON venta_borradores(estado);
 
 -- Siembra base de colores reutilizables (independiente del seed de datos de ejemplo).
 INSERT OR IGNORE INTO colores (nombre, slug, hex_referencia) VALUES

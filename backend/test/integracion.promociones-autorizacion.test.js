@@ -132,6 +132,27 @@ test('administrador aprueba una promoción con pérdida y pasa a ACTIVA y aparec
   assert.ok(publico.json.datos.some((p) => p.titulo === 'Promo Con Perdida Aprobada Prueba'));
 });
 
+test('GET /api/admin/promociones/:id y el listado devuelven productos aunque esté PENDIENTE_APROBACION', async () => {
+  // Reproduce el bug reportado: el formulario de admin no debe depender de la API pública
+  // (que solo expone promociones ACTIVAS) para cargar los productos asociados.
+  const r = await adminCliente.post('/api/admin/promociones', {
+    titulo: 'Promo Pendiente Con Productos Prueba', tipo: 'precio_fijo', valor: 40000,
+    fecha_inicio: '2020-01-01', fecha_fin: '2999-12-31',
+    productos: [productoId],
+  });
+  assert.strictEqual(r.json.datos.estado, 'PENDIENTE_APROBACION');
+  const promocionId = r.json.datos.id;
+
+  const uno = await adminCliente.get(`/api/admin/promociones/${promocionId}`);
+  assert.strictEqual(uno.status, 200, JSON.stringify(uno.json));
+  assert.deepStrictEqual(uno.json.datos.productos, [productoId]);
+
+  const lista = await adminCliente.get('/api/admin/promociones');
+  const fila = lista.json.datos.find((p) => p.id === promocionId);
+  assert.ok(fila, 'la promoción debe aparecer en el listado admin');
+  assert.deepStrictEqual(fila.productos, [productoId]);
+});
+
 test('autorizar sin autorizaciones pendientes responde error de validación', async () => {
   const r = await adminCliente.post('/api/admin/promociones', {
     titulo: 'Promo Sin Pendientes Prueba', tipo: 'porcentaje', valor: 5,

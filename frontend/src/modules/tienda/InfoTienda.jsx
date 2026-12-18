@@ -10,8 +10,6 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import { useTienda } from './useTienda'
 import { ErrorCarga } from '../../shared/Estados'
 import SeccionTitulo from '../../shared/ui/SeccionTitulo'
-import BotonWhatsApp from '../whatsapp/BotonWhatsApp'
-import { mensajeGeneral } from '../whatsapp/whatsapp'
 
 const Fila = ({ icono, children }) => (
   <Typography component="div" sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start' }}>{icono}<Box component="span" sx={{ whiteSpace: 'pre-line' }}>{children}</Box></Typography>
@@ -74,16 +72,11 @@ export default function InfoTienda() {
                 {tienda.horarios && <Fila icono={<ScheduleIcon color="primary" />}>{tienda.horarios}</Fila>}
               </Box>
             </Box>
-            {(tienda.whatsapp || tienda.mapaUrl) && (
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                {tienda.whatsapp && (
-                  <BotonWhatsApp armarMensaje={(nombre) => mensajeGeneral(nombre)} texto="Escribir por WhatsApp" origen="info_tienda" sx={{ minHeight: 44 }} />
-                )}
-                {tienda.mapaUrl && (
-                  <Button variant="outlined" startIcon={<MapIcon />} href={tienda.mapaUrl} target="_blank" rel="noopener noreferrer" sx={{ minHeight: 44 }}>
-                    Ver en el mapa
-                  </Button>
-                )}
+            {tienda.mapaUrl && (
+              <Stack spacing={1.5}>
+                <Button variant="outlined" startIcon={<MapIcon />} href={tienda.mapaUrl} target="_blank" rel="noopener noreferrer" sx={{ minHeight: 44 }}>
+                  Ver en el mapa
+                </Button>
               </Stack>
             )}
           </Paper>

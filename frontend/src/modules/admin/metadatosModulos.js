@@ -15,6 +15,7 @@ import WarehouseIcon from '@mui/icons-material/Warehouse'
 import ContactPhoneIcon from '@mui/icons-material/ContactPhone'
 import TrendingUpIcon from '@mui/icons-material/TrendingUp'
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale'
+import PendingActionsIcon from '@mui/icons-material/PendingActions'
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong'
 import InsightsIcon from '@mui/icons-material/Insights'
 import SavingsIcon from '@mui/icons-material/Savings'
@@ -36,6 +37,7 @@ export const MODULOS = [
   { a: '/admin/eventos', texto: 'Eventos', grupo: 'Contenido', icono: EventIcon, soloAdmin: true, descripcion: 'Rodadas y eventos locales en Popayán.' },
   { a: '/admin/hero-slides', texto: 'Hero Slider', grupo: 'Contenido', icono: ViewCarouselIcon, soloAdmin: true, descripcion: 'Banners de la portada del sitio.' },
   { a: '/admin/ventas/nueva', texto: 'Registrar venta', grupo: 'Comercial', icono: PointOfSaleIcon, rolesPermitidos: ['administrador', 'vendedor'], descripcion: 'Registro de una venta en vivo (POS interno).' },
+  { a: '/admin/ventas/pendientes', texto: 'Ventas pendientes', grupo: 'Comercial', icono: PendingActionsIcon, rolesPermitidos: ['administrador', 'vendedor'], descripcion: 'Borradores de venta guardados en curso, para continuar o descartar.' },
   { a: '/admin/caja', texto: 'Caja', grupo: 'Comercial', icono: SavingsIcon, rolesPermitidos: ['administrador', 'vendedor'], exacto: true, descripcion: 'Apertura, movimientos, arqueo y cierre de la caja de la sede.' },
   { a: '/admin/caja/abrir', texto: 'Abrir caja', grupo: 'Comercial', icono: LockOpenIcon, rolesPermitidos: ['administrador', 'vendedor'], ocultarEnMenu: true, descripcion: 'Registra el fondo inicial para empezar a operar.' },
   { a: '/admin/caja/movimientos', texto: 'Movimientos de caja', grupo: 'Comercial', icono: ListAltIcon, rolesPermitidos: ['administrador', 'vendedor'], ocultarEnMenu: true, descripcion: 'Ingresos y retiros manuales de la sesión de caja actual.' },
@@ -46,7 +48,7 @@ export const MODULOS = [
   { a: '/admin/ventas', texto: 'Histórico', grupo: 'Comercial', icono: ReceiptLongIcon, rolesPermitidos: ['administrador', 'vendedor'], exacto: true, descripcion: 'Listado de ventas registradas, con filtros y comprobante.' },
   { a: '/admin/dashboard-comercial', texto: 'Dashboard comercial', grupo: 'Comercial', icono: InsightsIcon, rolesPermitidos: ['administrador', 'vendedor'], descripcion: 'Resumen de ventas por sede, vendedor, canal y medio de pago.' },
   { a: '/admin/inventario', texto: 'Inventario', grupo: 'Comercial', icono: WarehouseIcon, rolesPermitidos: ['administrador', 'vendedor'], descripcion: 'Existencias por sede y registro de movimientos.' },
-  { a: '/admin/contactos', texto: 'Contactos', grupo: 'Comercial', icono: ContactPhoneIcon, rolesPermitidos: ['administrador', 'vendedor'], descripcion: 'Consultas recibidas por WhatsApp y su seguimiento.' },
+  { a: '/admin/contactos', texto: 'Cotizaciones ', grupo: 'Comercial', icono: ContactPhoneIcon, rolesPermitidos: ['administrador', 'vendedor'], descripcion: 'Consultas recibidas por WhatsApp y su seguimiento.' },
   { a: '/admin/ventas/rentabilidad', texto: 'Rentabilidad de ventas', grupo: 'Comercial', icono: TrendingUpIcon, soloAdmin: true, descripcion: 'Utilidad y margen de las ventas registradas, con costo histórico.' },
   { a: '/admin/tienda', texto: 'Tienda', grupo: 'Tienda', icono: StorefrontIcon, soloAdmin: true, descripcion: 'WhatsApp, horarios y datos de contacto.' },
   { a: '/admin/sedes', texto: 'Sedes', grupo: 'Tienda', icono: PlaceIcon, soloAdmin: true, descripcion: 'Direcciones de las sedes y su enlace de Google Maps.' },

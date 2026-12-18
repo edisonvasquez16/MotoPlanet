@@ -11,11 +11,13 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import DashboardIcon from '@mui/icons-material/Dashboard'
 import LogoutIcon from '@mui/icons-material/Logout'
 import StorefrontIcon from '@mui/icons-material/Storefront'
+import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive'
 import { useSesion } from './useSesion'
 import { Cargando } from '../../shared/Estados'
 import { modulosPorRol, agruparModulos } from './metadatosModulos'
 import { AvisoProvider } from './ui/AvisoAdmin'
 import SelectorSedeVendedor from './SelectorSedeVendedor'
+import useCotizacionesNuevas from './useCotizacionesNuevas'
 import logo from '../../assets/MotoPlanetLogo.jpeg'
 
 const ANCHO = 256
@@ -32,7 +34,10 @@ function MarcaLogo({ compacto }) {
   )
 }
 
-function ItemMenu({ a, icono: Icono, texto, compacto, exacto, onNavegar }) {
+function ItemMenu({ a, icono: Icono, texto, compacto, exacto, onNavegar, conAviso }) {
+  // El ícono del módulo ya no lleva ningún indicador superpuesto; el aviso se
+  // muestra como un elemento aparte, al lado del texto (solo cuando hay texto).
+  // En modo compacto no hay texto junto al cual mostrarlo, así que se omite.
   const item = (
     <ListItemButton
       component={NavLink} to={a} end={exacto} onClick={onNavegar} aria-label={compacto ? texto : undefined}
@@ -45,6 +50,16 @@ function ItemMenu({ a, icono: Icono, texto, compacto, exacto, onNavegar }) {
     >
       <ListItemIcon sx={{ color: 'inherit', minWidth: compacto ? 0 : 40 }}><Icono /></ListItemIcon>
       {!compacto && <ListItemText primary={texto} slotProps={{ primary: { sx: { fontWeight: 600 } } }} />}
+      {!compacto && conAviso && (
+        <Box
+          sx={{
+            ml: 0.75, width: 16, height: 16, borderRadius: '50%', bgcolor: 'error.main',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+          }}
+        >
+          <NotificationsActiveIcon sx={{ fontSize: 10, color: '#fff' }} />
+        </Box>
+      )}
     </ListItemButton>
   )
   return compacto ? <Tooltip title={texto} placement="right">{item}</Tooltip> : item
@@ -52,6 +67,8 @@ function ItemMenu({ a, icono: Icono, texto, compacto, exacto, onNavegar }) {
 
 function Menu({ usuario, compacto, onNavegar, onAlternar, mostrarAlternar }) {
   const grupos = agruparModulos(modulosPorRol(usuario.rol).filter((m) => !m.ocultarEnMenu))
+  // Sin WebSocket/push en el proyecto: se consulta periódicamente si hay cotizaciones sin atender.
+  const cotizacionesNuevas = useCotizacionesNuevas()
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', bgcolor: 'secondary.main', color: 'secondary.contrastText' }}>
       <MarcaLogo compacto={compacto} />
@@ -64,7 +81,9 @@ function Menu({ usuario, compacto, onNavegar, onAlternar, mostrarAlternar }) {
                 <ListSubheader disableSticky sx={{ bgcolor: 'transparent', color: 'primary.light', fontWeight: 700, textTransform: 'uppercase', fontSize: '0.875rem', lineHeight: '36px', mt: 1 }}>{g.grupo}</ListSubheader>
               )}
               <List disablePadding>
-                {g.items.map((m) => <ItemMenu key={m.a} {...m} compacto={compacto} onNavegar={onNavegar} />)}
+                {g.items.map((m) => (
+                  <ItemMenu key={m.a} {...m} compacto={compacto} onNavegar={onNavegar} conAviso={m.a === '/admin/contactos' && cotizacionesNuevas > 0} />
+                ))}
               </List>
             </li>
           ))}

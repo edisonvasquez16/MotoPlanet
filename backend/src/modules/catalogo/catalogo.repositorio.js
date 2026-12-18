@@ -165,6 +165,15 @@ const promocionesVigentesDe = (ids, hoy) => {
     [...ids, hoy]);
 };
 
+// Todos los productos asociados a una promoción de combo (`precio_fijo`), sin importar si
+// están en la página/listado actual: se necesitan TODOS para calcular el reparto proporcional
+// completo del precio fijo (ver repartirPrecioFijoCombo en shared/precios.js).
+const productosDePromocion = (promocionId) =>
+  listar(
+    `SELECT pp.producto_id AS id, p.precio_venta AS precioBase
+     FROM producto_promocion pp JOIN productos p ON p.id = pp.producto_id
+     WHERE pp.promocion_id = ? ORDER BY pp.producto_id`, [promocionId]);
+
 const guiaTallasDe = async (guiaTallasId) => {
   if (!guiaTallasId) return null;
   const guia = await obtener(
@@ -183,5 +192,5 @@ const guiaTallasDe = async (guiaTallasId) => {
 
 module.exports = {
   listarPorIds, facetas, listarMarcasPublicas, buscarMarcaPorSlug, variantesDe, coloresDe, guiaTallasDe, PRECIO_EFECTIVO,
-  contar, listarProductos, buscarPorSlug, imagenesDe, promocionesVigentesDe, ORDENES,
+  contar, listarProductos, buscarPorSlug, imagenesDe, promocionesVigentesDe, productosDePromocion, ORDENES,
 };

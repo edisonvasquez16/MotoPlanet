@@ -19,7 +19,10 @@ const normalizarTexto = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300
 const textoALista = (v) => (Array.isArray(v) ? v : String(v ?? '').split(',')).map((x) => String(x).trim()).filter(Boolean)
 
 // Campos: { nombre, etiqueta, tipo: texto|numero|fecha|booleano|select|multilinea, opciones?, requerido?, enTabla? }
-export default function TablaCrud({ recurso, titulo, campos, valoresIniciales = {}, extra, preparar, alGuardar, opcionesExtra, validar, confirmarGuardar }) {
+// accionExtra (opcional): { icono: Component, titulo, mostrar: (fila) => boolean, contenido: (fila, { cerrar, recargar }) => nodo }
+// Permite agregar una acción adicional en la fila (ej. "Aprobar") que abre un diálogo propio, sin afectar
+// el comportamiento de los módulos que no la usan.
+export default function TablaCrud({ recurso, titulo, campos, valoresIniciales = {}, extra, preparar, alGuardar, opcionesExtra, validar, confirmarGuardar, accionExtra }) {
   const { usuario } = useSesion() ?? {}
   // El vendedor puede consultar (GET ya permitido por el backend) pero nunca crear/editar/eliminar;
   // se oculta la UI de escritura para no ofrecer acciones que el backend rechazaría con 403.
@@ -30,6 +33,7 @@ export default function TablaCrud({ recurso, titulo, campos, valoresIniciales = 
   const [errorForm, setErrorForm] = useState('')
   const [guardando, setGuardando] = useState(false)
   const [confirmacion, setConfirmacion] = useState(null)
+  const [filaAccionExtra, setFilaAccionExtra] = useState(null)
   const [filtros, setFiltros] = useState({})
   const [pagina, setPagina] = useState(0)
   const [porPagina, setPorPagina] = useState(10)
@@ -193,6 +197,13 @@ export default function TablaCrud({ recurso, titulo, campos, valoresIniciales = 
                         {!opcionesExtra?.sinEliminar && <Tooltip title="Eliminar"><IconButton size="small" aria-label="Eliminar" onClick={() => borrar(f)}><DeleteIcon fontSize="small" /></IconButton></Tooltip>}
                       </>
                     )}
+                    {accionExtra && accionExtra.mostrar?.(f) && (
+                      <Tooltip title={accionExtra.titulo}>
+                        <IconButton size="small" aria-label={accionExtra.titulo} onClick={() => setFilaAccionExtra(f)}>
+                          <accionExtra.icono fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -263,6 +274,10 @@ export default function TablaCrud({ recurso, titulo, campos, valoresIniciales = 
         destructivo={confirmacion?.destructivo} onCancelar={() => setConfirmacion(null)}
         onConfirmar={() => { const c = confirmacion; setConfirmacion(null); c.alConfirmar() }}
       />
+      {accionExtra && filaAccionExtra && accionExtra.contenido(filaAccionExtra, {
+        cerrar: () => setFilaAccionExtra(null),
+        recargar,
+      })}
     </Box>
   )
 }

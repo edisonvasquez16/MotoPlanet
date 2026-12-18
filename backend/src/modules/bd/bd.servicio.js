@@ -59,9 +59,23 @@ const restaurarBackup = async (nombreArchivo) => {
   fs.renameSync(temporal, rutaDb);
 };
 
-// Elimina en cascada (hijos → padres) todas las tablas de negocio, conservando únicamente
-// el usuario administrador que ejecuta la purga y su rol.
+// Elimina en cascada (hijos → padres) las tablas operativas/transaccionales del negocio,
+// preservando los datos base de la tienda:
+// - categorias y subcategorias: el usuario pidió explícitamente conservar "Categorías"; las
+//   subcategorias se conservan junto con ellas porque dependen de categoria_id y forman parte
+//   de la misma jerarquía (borrarlas dejaría inconsistentes las categorías con
+//   admite_subcategorias=1). productos/producto_variantes/producto_colores/producto_imagenes
+//   igual se borran por completo (y antes, en el orden de la transacción) por lo que no hay
+//   conflicto de FKs al dejar categorias/subcategorias intactas.
+// - usuarios_admin y roles: se conservan íntegros (todos los usuarios y todos los roles, no
+//   solo el que ejecuta la purga).
+// - tienda y sedes: datos de la empresa, se conservan íntegros; usuario_sedes también se
+//   conserva porque tanto usuarios como sedes permanecen y borrarla rompería asignaciones
+//   vigentes sin necesidad.
 const purgarTodo = async (usuarioAdminId) => {
+  // usuarioAdminId ya no se usa para filtrar ningún DELETE (usuarios_admin y roles se
+  // conservan completos), pero se mantiene el parámetro por compatibilidad con la firma
+  // del endpoint que invoca esta función (y como posible punto de trazabilidad/log futuro).
   await ejecutar('BEGIN');
   try {
     const tablas = [
@@ -72,14 +86,11 @@ const purgarTodo = async (usuarioAdminId) => {
       'movimientos_inventario', 'inventario',
       'hero_slides', 'autorizaciones_promocion', 'producto_promocion', 'promociones', 'eventos',
       'producto_imagenes', 'producto_variantes', 'producto_colores', 'productos',
-      'guia_tallas_filas', 'guias_tallas', 'colores', 'marcas', 'subcategorias', 'categorias',
-      'usuario_sedes', 'sedes', 'tienda',
+      'guia_tallas_filas', 'guias_tallas', 'colores', 'marcas',
     ];
     for (const tabla of tablas) {
       await ejecutar(`DELETE FROM ${tabla}`);
     }
-    await ejecutar('DELETE FROM usuarios_admin WHERE id != ?', [usuarioAdminId]);
-    await ejecutar('DELETE FROM roles WHERE id NOT IN (SELECT rol_id FROM usuarios_admin)');
     await ejecutar('COMMIT');
   } catch (error) {
     await ejecutar('ROLLBACK');

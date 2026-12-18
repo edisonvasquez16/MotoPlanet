@@ -1,5 +1,9 @@
 import { useState } from 'react'
-import { Box, Button, TextField, Alert, Autocomplete, Paper, Chip } from '@mui/material'
+import {
+  Box, Button, TextField, Alert, Autocomplete, Paper, Chip, Checkbox, FormControlLabel,
+  Dialog, DialogTitle, DialogContent, DialogActions,
+} from '@mui/material'
+import GavelIcon from '@mui/icons-material/Gavel'
 import TablaCrud from './TablaCrud'
 import GaleriaImagenes from './GaleriaImagenes'
 import LogoMarca from './LogoMarca'
@@ -13,7 +17,6 @@ import { useAviso } from './ui/useAviso'
 import { moduloPorRuta } from './metadatosModulos'
 import { construirEnlaceWhatsApp } from '../whatsapp/whatsapp'
 import { listarRecurso, obtenerTiendaAdmin, guardarTienda, autorizarPromocion, obtenerSedesUsuario, guardarSedesUsuario } from './servicioAdmin'
-import { solicitar } from '../../services/apiClient'
 import { formatearPrecio } from '../../shared/formato'
 import { useSesion } from './useSesion'
 import ConfirmarDialogo from './ui/ConfirmarDialogo'
@@ -246,17 +249,50 @@ function AutorizarPromocion({ promocionId, onCambio }) {
   )
 }
 
+// Diálogo de aprobación: muestra la promoción en SOLO LECTURA (todos los campos deshabilitados)
+// y únicamente habilita el motivo + los botones Aprobar/Rechazar de AutorizarPromocion.
+function DialogoAprobarPromocion({ promocion, productos, cerrar, recargar }) {
+  const info = ETIQUETA_ESTADO[promocion.estado] ?? { texto: promocion.estado ?? '—', color: 'default' }
+  const productosIncluidos = productos.filter((p) => (promocion.productos ?? []).includes(p.id))
+  return (
+    <Dialog open fullWidth maxWidth="md" onClose={cerrar}>
+      <DialogTitle>Aprobar o rechazar promoción</DialogTitle>
+      <DialogContent dividers>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
+          <TextField label="Título" value={promocion.titulo ?? ''} disabled margin="dense" sx={{ flex: '1 1 260px' }} />
+          <TextField label="Tipo" value={promocion.tipo === 'precio_fijo' ? 'Precio fijo' : 'Porcentaje (%)'} disabled margin="dense" sx={{ flex: '1 1 260px' }} />
+          <TextField label="Valor" value={promocion.valor ?? ''} disabled margin="dense" sx={{ flex: '1 1 260px' }} />
+          <TextField label="Inicio" value={promocion.fecha_inicio ?? ''} type="date" disabled margin="dense" slotProps={{ inputLabel: { shrink: true } }} sx={{ flex: '1 1 260px' }} />
+          <TextField label="Fin" value={promocion.fecha_fin ?? ''} type="date" disabled margin="dense" slotProps={{ inputLabel: { shrink: true } }} sx={{ flex: '1 1 260px' }} />
+          <Box sx={{ flex: '1 1 260px', display: 'flex', alignItems: 'center' }}>
+            <Chip label={info.texto} color={info.color} />
+          </Box>
+          <TextField label="Descripción" value={promocion.descripcion ?? ''} disabled margin="dense" multiline minRows={2} sx={{ flex: '1 1 100%' }} />
+          <TextField label="Condiciones" value={promocion.condiciones ?? ''} disabled margin="dense" multiline minRows={2} sx={{ flex: '1 1 100%' }} />
+        </Box>
+        <Autocomplete multiple disabled options={productos} getOptionLabel={(p) => p.nombre} sx={{ mt: 2 }}
+          value={productosIncluidos}
+          renderInput={(params) => <TextField {...params} label="Productos incluidos" />} />
+        <AutorizarPromocion promocionId={promocion.id} onCambio={() => { recargar(); cerrar() }} />
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={cerrar}>Cerrar</Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
 export function AdminPromociones() {
+  const { usuario } = useSesion() ?? {}
   const { datos } = useDatos((s) => listarRecurso('productos', s), [])
   const productos = datos?.datos ?? []
   return (
     <TablaCrud recurso="promociones" titulo="Promociones" valoresIniciales={{ activa: 1, tipo: 'porcentaje', destacada: 0, productos: [] }}
       preparar={async (base, fila) => {
         if (!fila) return base
-        // Los productos asociados no vienen en el listado; se consultan en la API pública
-        const j = await solicitar('/promociones?limite=50').catch(() => ({ datos: [] }))
-        const publica = j.datos.find((p) => p.id === fila.id)
-        return { ...base, productos: publica ? publica.productos.map((p) => p.id) : [] }
+        // El backend admin ya enriquece cada fila con `productos` (ids), sin depender del
+        // estado de la promoción (la API pública solo expone promociones ACTIVAS y vigentes).
+        return { ...base, productos: Array.isArray(fila.productos) ? fila.productos : [] }
       }}
       campos={[
         { nombre: 'titulo', etiqueta: 'Título', requerido: true, enTabla: true },
@@ -276,22 +312,21 @@ export function AdminPromociones() {
         { nombre: 'destacada', etiqueta: 'Destacada', tipo: 'booleano' },
         { nombre: 'activa', etiqueta: 'Activa', tipo: 'booleano', enTabla: true },
       ]}
-      extra={({ formulario, setFormulario, editando }) => (
-        <>
-          <Autocomplete multiple options={productos} getOptionLabel={(p) => p.nombre} sx={{ mt: 2 }}
-            value={productos.filter((p) => (formulario.productos ?? []).includes(p.id))}
-            onChange={(_, v) => setFormulario((f) => ({ ...f, productos: v.map((p) => p.id) }))}
-            renderInput={(params) => <TextField {...params} label="Productos incluidos" />} />
-          {formulario.estado === 'PENDIENTE_APROBACION' && (
-            <Alert severity="warning" sx={{ mt: 2 }}>
-              Esta promoción quedó pendiente de autorización porque genera pérdida estimada en uno o más productos.
-            </Alert>
-          )}
-          {editando?.id && (formulario.estado === 'PENDIENTE_APROBACION' || formulario.estado === 'RECHAZADA') && (
-            <AutorizarPromocion promocionId={editando.id} onCambio={(actualizado) => setFormulario((f) => ({ ...f, estado: actualizado?.estado ?? f.estado }))} />
-          )}
-        </>
-      )} />
+      extra={({ formulario, setFormulario }) => (
+        <Autocomplete multiple options={productos} getOptionLabel={(p) => p.nombre} sx={{ mt: 2 }}
+          value={productos.filter((p) => (formulario.productos ?? []).includes(p.id))}
+          onChange={(_, v) => setFormulario((f) => ({ ...f, productos: v.map((p) => p.id) }))}
+          renderInput={(params) => <TextField {...params} label="Productos incluidos" />} />
+      )}
+      accionExtra={{
+        icono: GavelIcon,
+        titulo: 'Aprobar / Rechazar',
+        mostrar: (fila) => usuario?.rol === 'administrador' && (fila.estado === 'PENDIENTE_APROBACION' || fila.estado === 'RECHAZADA'),
+        contenido: (fila, { cerrar, recargar }) => (
+          <DialogoAprobarPromocion promocion={fila} productos={productos} cerrar={cerrar} recargar={recargar} />
+        ),
+      }}
+    />
   )
 }
 
@@ -416,9 +451,33 @@ function FormularioTienda({ inicial, alGuardar }) {
           {campo('mapa_url', 'URL del mapa (https://)')}
         </SeccionFormulario>
       </Paper>
-      <Paper variant="outlined" sx={{ p: 2 }}>
+      <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
         <SeccionFormulario titulo="Descripción">
           {campo('descripcion', 'Descripción', { multiline: true, minRows: 3 })}
+        </SeccionFormulario>
+      </Paper>
+      <Paper variant="outlined" sx={{ p: 2 }}>
+        <SeccionFormulario titulo="Impuestos">
+          <FormControlLabel
+            label="Responsable de IVA"
+            control={
+              <Checkbox
+                checked={Boolean(f.calcula_iva)}
+                onChange={(e) => setF((x) => ({ ...x, calcula_iva: e.target.checked ? 1 : 0 }))}
+              />
+            }
+          />
+          <TextField
+            label="Porcentaje general de IVA"
+            type="number"
+            placeholder="19"
+            fullWidth
+            margin="dense"
+            disabled={!f.calcula_iva}
+            value={f.iva_porcentaje_general ?? ''}
+            onChange={(e) => setF((x) => ({ ...x, iva_porcentaje_general: e.target.value }))}
+            slotProps={{ htmlInput: { min: 0, max: 100, step: 0.1 } }}
+          />
         </SeccionFormulario>
       </Paper>
       <Button type="submit" variant="contained" color="accent" sx={{ mt: 2 }}>Guardar</Button>

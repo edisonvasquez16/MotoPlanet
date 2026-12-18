@@ -3,9 +3,41 @@ const categorias = require('../categorias/categorias.repositorio');
 const { aEnteroPositivo, aBooleano, hoyIso } = require('../../shared/validacion');
 const { parametroInvalido, noEncontrado } = require('../../shared/errores');
 const { compararTallas } = require('../../shared/tallas');
-const { calcularPrecioConDescuento } = require('../../shared/precios');
+const { calcularPrecioConDescuento, repartirPrecioFijoCombo } = require('../../shared/precios');
 
 const DIAS_NUEVO = 30;
+
+// Para cada promoción tipo `precio_fijo` (combo) presente en `promos`, calcula el reparto
+// proporcional del precio fijo entre TODOS los productos del combo (sin importar si están
+// en la página/listado actual), consultando `productosDePromocion`. Devuelve un mapa
+// promocionId -> Map(productoId -> precioRepartido | null).
+//
+// Se resuelve una sola vez por promoción (no por producto) para evitar consultas repetidas
+// cuando varios productos de la página pertenecen al mismo combo.
+const resolverRepartosDeCombo = async (promos) => {
+  const promoFijasIds = [...new Set(promos.filter((p) => p.tipo === 'precio_fijo').map((p) => p.id))];
+  const entradas = await Promise.all(promoFijasIds.map(async (promoId) => {
+    const promo = promos.find((p) => p.id === promoId);
+    const productosCombo = await repo.productosDePromocion(promoId);
+    return [promoId, repartirPrecioFijoCombo(productosCombo, promo.valor)];
+  }));
+  return new Map(entradas);
+};
+
+// Transforma las promociones vigentes de un producto reemplazando, para las de tipo
+// `precio_fijo`, el `valor` (precio fijo total del combo) por la porción PROPORCIONAL que
+// le corresponde a ESTE producto (ver repartirPrecioFijoCombo). Si el producto no tiene
+// precio base (no puede calcularse su proporción), esa promoción se descarta para este
+// producto: no se le puede aplicar un reparto sin precio de referencia.
+const resolverPromocionesProducto = (productoId, promociones, repartosPorCombo) =>
+  promociones
+    .map((p) => {
+      if (p.tipo !== 'precio_fijo') return p;
+      const reparto = repartosPorCombo.get(p.id);
+      const valorRepartido = reparto ? reparto.get(productoId) : null;
+      return valorRepartido == null ? null : { ...p, valor: valorRepartido, valorCombo: p.valor };
+    })
+    .filter(Boolean);
 
 const lista = (valor, nombre, { max = 20, largo = 10 } = {}) => {
   if (valor === undefined || valor === '') return undefined;
@@ -22,10 +54,15 @@ const armarProductos = async (filas, hoy) => {
   const [imagenes, promos, variantes, colores] = await Promise.all([
     repo.imagenesDe(ids), repo.promocionesVigentesDe(ids, hoy), repo.variantesDe(ids), repo.coloresDe(ids),
   ]);
+  const repartosPorCombo = await resolverRepartosDeCombo(promos);
   const limiteNuevo = Date.now() - DIAS_NUEVO * 86400000;
   return filas.map((f) => {
-    const promociones = promos.filter((p) => p.producto_id === f.id)
+    const promocionesCrudas = promos.filter((p) => p.producto_id === f.id)
       .map((p) => ({ id: p.id, titulo: p.titulo, tipo: p.tipo, valor: p.valor, condiciones: p.condiciones, fechaFin: p.fecha_fin }));
+    // Con precio_fijo ya repartido proporcionalmente (ver resolverPromocionesProducto); el
+    // array `promociones` expuesto en la respuesta refleja la parte que le toca a ESTE
+    // producto, no el precio fijo completo del combo.
+    const promociones = resolverPromocionesProducto(f.id, promocionesCrudas, repartosPorCombo);
     const imagenesProducto = imagenes.filter((i) => i.producto_id === f.id)
       .map((i) => ({ ruta: i.ruta, textoAlt: i.texto_alt, principal: Boolean(i.principal), colorId: i.producto_color_id ?? null }));
     const coloresProducto = colores.filter((c) => c.producto_id === f.id)
@@ -148,4 +185,7 @@ const detalle = async (slug) => {
   return { datos: producto };
 };
 
-module.exports = { consultar, detalle, filtros, marcasPublicas, marcaDetalle, armarProductos };
+module.exports = {
+  consultar, detalle, filtros, marcasPublicas, marcaDetalle, armarProductos,
+  resolverRepartosDeCombo, resolverPromocionesProducto,
+};

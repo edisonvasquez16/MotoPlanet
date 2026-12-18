@@ -42,6 +42,9 @@ router.use('/usuarios', soloAdmin, require('../usuarios/usuario-sedes.rutas'));
 // devoluciones, PUT/estado de contactos) se restringen localmente dentro de cada router.
 router.use('/inventario', adminOVendedor, require('../inventario/inventario.rutas'));
 router.use('/contactos', adminOVendedor, require('../contactos/contactos.admin.rutas'));
+// Borradores de "Nueva venta": se monta ANTES del router de ventas para que
+// /ventas/borradores no sea capturado por /ventas/:id.
+router.use('/ventas/borradores', adminOVendedor, require('../ventas/venta-borradores.rutas'));
 router.use('/ventas', adminOVendedor, require('../ventas/ventas.rutas'));
 router.use('/medios-pago', adminOVendedor, require('../ventas/medios-pago.rutas'));
 router.use('/dashboard-comercial', adminOVendedor, require('../dashboard-comercial/dashboard-comercial.rutas'));

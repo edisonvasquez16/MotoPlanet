@@ -113,7 +113,7 @@ function FormularioAjuste({ sedes, abierto, onCerrar, onGuardado }) {
               getOptionLabel={(p) => `${p.nombre}${p.referencia ? ` · Ref. ${p.referencia}` : ''}`}
               isOptionEqualToValue={(p, v) => p.id === v.id}
               onChange={(_, v) => seleccionarProducto(v)}
-              renderInput={(params) => <TextField {...params} label="Buscar producto por nombre" />} />
+              renderInput={(params) => <TextField {...params} label="Buscar producto" />} />
           </Grid>
           {producto && (
             <Grid size={12} sx={{ mt: -1.5 }}>

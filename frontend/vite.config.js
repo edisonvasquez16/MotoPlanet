@@ -17,7 +17,10 @@ export default defineConfig(({ mode }) => {
     server: {
       host: "127.0.0.1",
       port: 5173,
-      allowedHosts: ["shop.motoplanet.com.co", "www.shop.motoplanet.com.co"],
+      allowedHosts: [
+        "motoplanet.com.co",
+        "www.motoplanet.com.co",
+      ],
       proxy: {
         "/api": { target: destinoBackend, changeOrigin: true },
         "/uploads": { target: destinoBackend, changeOrigin: true },

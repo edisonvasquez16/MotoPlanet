@@ -89,6 +89,7 @@ export default function AdminVentas() {
             slotProps={{ inputLabel: { shrink: true } }} sx={{ minWidth: 170 }} />
           <TextField label="Hasta" type="date" size="small" value={filtros.hasta} onChange={(e) => cambiarFiltro('hasta', e.target.value)}
             slotProps={{ inputLabel: { shrink: true } }} sx={{ minWidth: 170 }} />
+          <Button variant="outlined" onClick={() => navegar('/admin/ventas/pendientes')}>Ventas pendientes</Button>
           <Button variant="contained" color="accent" startIcon={<AddIcon />} onClick={() => navegar('/admin/ventas/nueva')}>Nueva venta</Button>
         </Stack>
       </EncabezadoModulo>

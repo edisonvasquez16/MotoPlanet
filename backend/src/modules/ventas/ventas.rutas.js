@@ -1,7 +1,8 @@
 const { Router } = require('express');
 const { ejecutar, obtener, listar } = require('../../infra/db/conexion');
-const { validacion, esFechaIso, aEnteroPositivo, textoRequerido } = require('../../shared/validacion');
+const { validacion, esFechaIso, aEnteroPositivo, textoRequerido, decimalOpcional } = require('../../shared/validacion');
 const { ErrorApi, noEncontrado } = require('../../shared/errores');
+const { calcularDesgloseIva } = require('../../shared/precios');
 const { idValido } = require('../admin/crud');
 const { soloAdmin, requerirSedeDelContexto, soloPropiaVentaOSede } = require('../admin/autorizacion');
 const { requerirCajaAbierta } = require('../caja/caja.autorizacion');
@@ -56,9 +57,19 @@ const releerVentaCompleta = async (ventaId) => {
   if (!venta) return null;
   const items = await listar(
     `SELECT vi.*, p.nombre AS producto_nombre,
+            -- Color/talla reales del ítem vendido (NULL si el producto no varía, ej. color
+            -- implícito "Único" o servicio sin color/color_id). Se filtra el nombre "Único"
+            -- para no mostrarlo como característica, igual que el criterio usado al armar el carrito.
+            CASE WHEN co.slug = 'unico' THEN NULL ELSE co.nombre END AS color_nombre,
+            pv.talla AS talla,
             (SELECT COALESCE(SUM(di.cantidad), 0) FROM devolucion_items di
              JOIN devoluciones d ON d.id = di.devolucion_id WHERE di.venta_item_id = vi.id) AS cantidad_devuelta
-     FROM venta_items vi JOIN productos p ON p.id = vi.producto_id WHERE vi.venta_id = ?`, [ventaId]);
+     FROM venta_items vi
+     JOIN productos p ON p.id = vi.producto_id
+     LEFT JOIN producto_colores pc ON pc.id = vi.producto_color_id
+     LEFT JOIN colores co ON co.id = pc.color_id
+     LEFT JOIN producto_variantes pv ON pv.id = vi.producto_variante_id
+     WHERE vi.venta_id = ?`, [ventaId]);
   const pagos = await listar(
     `SELECT vp.*, mp.nombre AS medio_pago_nombre FROM venta_pagos vp
      JOIN medios_pago mp ON mp.id = vp.medio_pago_id WHERE vp.venta_id = ?`, [ventaId]);
@@ -100,6 +111,11 @@ router.post('/', requerirSedeDelContexto, requerirCajaAbierta, async (req, res, 
       if (!atendio) throw new ErrorApi(404, 'ATENDIO_NO_EXISTE', 'El usuario que atendió no existe o no está activo');
     }
 
+    // Snapshot de tienda: se consulta UNA sola vez, se usa tanto para la configuración de IVA
+    // (abajo) como luego para los datos de la factura (tienda_*_snapshot).
+    const tienda = await obtener('SELECT nombre, nit, razon_social, direccion, calcula_iva, iva_porcentaje_general FROM tienda WHERE id = 1');
+    const ivaActivo = Boolean(tienda?.calcula_iva);
+
     if (!Array.isArray(b.items) || !b.items.length || b.items.length > 50) throw validacion('items debe ser una lista de 1 a 50 elementos');
     const items = b.items.map((it) => {
       const productoId = Number(it.productoId);
@@ -114,13 +130,18 @@ router.post('/', requerirSedeDelContexto, requerirCajaAbierta, async (req, res, 
       if (!Number.isInteger(descuentoUnitario) || descuentoUnitario < 0 || descuentoUnitario > precioUnitario) {
         throw validacion('descuentoUnitario debe ser un entero >= 0 y no mayor al precio unitario');
       }
-      return { productoId, productoColorId, productoVarianteId, cantidad, precioUnitario, descuentoUnitario };
+      // ivaPorcentaje: opcional por item. Si la tienda no calcula IVA, se ignora cualquier valor
+      // enviado (el precio NUNCA cambia, solo se guarda el desglose informativo si aplica).
+      const ivaPorcentajeEnviado = decimalOpcional(it.ivaPorcentaje, 'ivaPorcentaje', 0, 100);
+      const ivaPorcentaje = ivaActivo ? (ivaPorcentajeEnviado ?? tienda?.iva_porcentaje_general ?? null) : null;
+      return { productoId, productoColorId, productoVarianteId, cantidad, precioUnitario, descuentoUnitario, ivaPorcentaje };
     });
 
     for (const it of items) {
-      const prod = await obtener('SELECT id, es_servicio FROM productos WHERE id = ?', [it.productoId]);
+      const prod = await obtener('SELECT id, es_servicio, nombre FROM productos WHERE id = ?', [it.productoId]);
       if (!prod) throw new ErrorApi(404, 'PRODUCTO_NO_EXISTE', 'Un producto del item no existe');
       it.esServicio = Boolean(prod.es_servicio);
+      it.productoNombre = prod.nombre;
     }
 
     if (b.pagos !== undefined && !Array.isArray(b.pagos)) throw validacion('pagos debe ser una lista');
@@ -182,12 +203,11 @@ router.post('/', requerirSedeDelContexto, requerirCajaAbierta, async (req, res, 
         if (it.esServicio) continue;
         const inv = await buscarInventario(sedeId, it);
         if (!inv || inv.cantidad < it.cantidad) {
-          throw new ErrorApi(409, 'INVENTARIO_INSUFICIENTE', `No hay suficiente inventario para el producto ${it.productoId} en esta sede`);
+          throw new ErrorApi(409, 'INVENTARIO_INSUFICIENTE', `No hay suficiente inventario para el producto "${it.productoNombre}" en esta sede`);
         }
       }
 
       const numeroComprobante = await generarNumeroComprobante(sedeId);
-      const tienda = await obtener('SELECT nombre, nit, razon_social, direccion FROM tienda WHERE id = 1');
 
       const { id: ventaId } = await ejecutar(
         `INSERT INTO ventas (
@@ -203,10 +223,13 @@ router.post('/', requerirSedeDelContexto, requerirCajaAbierta, async (req, res, 
 
       for (const it of items) {
         const costoUnitario = await resolverCostoVigente(it);
+        const precioFinalLinea = it.cantidad * (it.precioUnitario - it.descuentoUnitario);
+        const { iva: ivaValor, base: baseGravable } = calcularDesgloseIva(precioFinalLinea, it.ivaPorcentaje);
         await ejecutar(
-          `INSERT INTO venta_items (venta_id, producto_id, producto_color_id, producto_variante_id, cantidad, precio_unitario, descuento_unitario, costo_unitario)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [ventaId, it.productoId, it.productoColorId, it.productoVarianteId, it.cantidad, it.precioUnitario, it.descuentoUnitario, costoUnitario]);
+          `INSERT INTO venta_items (venta_id, producto_id, producto_color_id, producto_variante_id, cantidad, precio_unitario, descuento_unitario, costo_unitario, iva_porcentaje, base_gravable, iva_valor)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [ventaId, it.productoId, it.productoColorId, it.productoVarianteId, it.cantidad, it.precioUnitario, it.descuentoUnitario, costoUnitario,
+            it.ivaPorcentaje ?? null, it.ivaPorcentaje != null ? baseGravable : null, it.ivaPorcentaje != null ? ivaValor : null]);
 
         // Los items de productos servicio no tocan inventario (siempre disponibles, sin stock).
         if (it.esServicio) continue;
@@ -232,6 +255,20 @@ router.post('/', requerirSedeDelContexto, requerirCajaAbierta, async (req, res, 
         await ejecutar(
           'INSERT INTO venta_creditos_aplicados (venta_id, credito_id, valor_aplicado) VALUES (?, ?, ?)',
           [ventaId, c.creditoId, c.valorAplicado]);
+      }
+
+      // Transición automática del contacto asociado (si existe) a VENTA_CONCRETADA.
+      // Se marca aunque el contacto ya estuviera en un estado final distinto (NO_CONCRETADA):
+      // el plan permite retomar y concretar una venta sobre un contacto previamente cerrado.
+      // Si ya estaba en VENTA_CONCRETADA (reventa sobre el mismo contacto), no se re-inserta el historial.
+      if (clienteId) {
+        const contactoActual = await obtener('SELECT estado FROM contactos WHERE id = ?', [clienteId]);
+        if (contactoActual && contactoActual.estado !== 'VENTA_CONCRETADA') {
+          await ejecutar('UPDATE contactos SET estado = ? WHERE id = ?', ['VENTA_CONCRETADA', clienteId]);
+          await ejecutar(
+            'INSERT INTO contacto_historial (contacto_id, estado_anterior, estado_nuevo, comentario, usuario_admin_id) VALUES (?, ?, ?, ?, ?)',
+            [clienteId, contactoActual.estado, 'VENTA_CONCRETADA', 'Venta confirmada automáticamente al generar la factura', req.usuario.id]);
+        }
       }
 
       await ejecutar('COMMIT');
@@ -495,8 +532,15 @@ router.get('/:id/comprobante', async (req, res, next) => {
     soloPropiaVentaOSede(venta, req);
 
     const items = await listar(
-      `SELECT vi.*, p.nombre AS producto_nombre FROM venta_items vi
-       JOIN productos p ON p.id = vi.producto_id WHERE vi.venta_id = ?`, [id]);
+      `SELECT vi.*, p.nombre AS producto_nombre,
+              CASE WHEN co.slug = 'unico' THEN NULL ELSE co.nombre END AS color_nombre,
+              pv.talla AS talla
+       FROM venta_items vi
+       JOIN productos p ON p.id = vi.producto_id
+       LEFT JOIN producto_colores pc ON pc.id = vi.producto_color_id
+       LEFT JOIN colores co ON co.id = pc.color_id
+       LEFT JOIN producto_variantes pv ON pv.id = vi.producto_variante_id
+       WHERE vi.venta_id = ?`, [id]);
     const pagos = await listar(
       `SELECT vp.*, mp.nombre AS medio_pago_nombre FROM venta_pagos vp
        JOIN medios_pago mp ON mp.id = vp.medio_pago_id WHERE vp.venta_id = ?`, [id]);
@@ -524,13 +568,22 @@ router.get('/:id/comprobante', async (req, res, next) => {
         items: items.map((it) => ({
           productoId: it.producto_id,
           productoNombre: it.producto_nombre,
+          colorNombre: it.color_nombre ?? null,
+          talla: it.talla ?? null,
           cantidad: it.cantidad,
           precioUnitario: it.precio_unitario,
           descuentoUnitario: it.descuento_unitario,
+          ivaPorcentaje: it.iva_porcentaje,
+          baseGravable: it.base_gravable,
+          ivaValor: it.iva_valor,
         })),
         pagos: pagos.map((p) => ({ medioPago: p.medio_pago_nombre, valor: p.valor, referencia: p.referencia })),
         creditosAplicados: creditosAplicados.map((c) => ({ creditoId: c.credito_id, valorAplicado: c.valor_aplicado })),
         total: venta.total,
+        subtotalBase: items.some((it) => it.base_gravable != null)
+          ? items.reduce((acc, it) => acc + (it.base_gravable ?? 0), 0)
+          : null,
+        totalIva: items.reduce((acc, it) => acc + (it.iva_valor ?? 0), 0),
         estado: venta.estado,
       },
     });
